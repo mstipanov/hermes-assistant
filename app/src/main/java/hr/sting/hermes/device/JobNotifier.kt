@@ -12,6 +12,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import hr.sting.hermes.MainActivity
 import hr.sting.hermes.R
+import hr.sting.hermes.data.parseJobThreadTitle
 import hr.sting.hermes.util.TrustedLaunch
 
 /**
@@ -34,9 +35,18 @@ object JobNotifier {
     /** Extra MainActivity reads to open the job; also the key [TrustedLaunch] vouches for. */
     const val EXTRA_SESSION_ID = "hermes_session_id"
 
-    /** The parked-job notification: the job title plus the question it is blocked on. */
+    /** The parked-job notification: the job thread's name plus the question it is blocked on. */
     fun notify(context: Context, sessionId: String, jobTitle: String, decision: String) {
         if (sessionId.isBlank()) return
+        // A job thread names itself ("Tetris · razvoj"), the way the jobs list shows it, with the
+        // question as the body. A job with no ⚙ marker keeps the generic "needs a decision"
+        // heading, because its title alone does not say which thread is asking.
+        val thread = parseJobThreadTitle(jobTitle)
+        if (thread != null) {
+            val body = decision.ifBlank { context.getString(R.string.job_decision_title) }
+            notifyMessage(context, sessionId, thread.display, body)
+            return
+        }
         val body = if (decision.isBlank()) {
             jobTitle
         } else {

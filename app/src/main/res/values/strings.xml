@@ -50,6 +50,13 @@
     <string name="job_running">running</string>
     <string name="job_done">done</string>
     <string name="job_decision">needs a decision</string>
+    <plurals name="job_thread_count">
+        <item quantity="one">%1$d thread</item>
+        <item quantity="other">%1$d threads</item>
+    </plurals>
+    <string name="job_thread_new_title">New thread in %1$s</string>
+    <string name="job_thread_name_hint">Thread name</string>
+    <string name="create">Create</string>
     <string name="start">Start</string>
     <string name="set_up">Set up</string>
     <string name="attachment">Attachment</string>

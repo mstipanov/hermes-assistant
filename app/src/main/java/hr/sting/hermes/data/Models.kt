@@ -63,6 +63,34 @@ data class QueuedMessage(
     val attachments: List<PendingAttachment> = emptyList(),
 )
 
+/**
+ * A job thread is a session whose title is "⚙ <job> · <thread>", e.g. "⚙ Tetris · razvoj".
+ * The marker is the only thing that groups a thread under its job; [JOB_SEPARATOR] splits the
+ * two names. A session without the marker is an ordinary conversation.
+ */
+const val JOB_MARKER = "⚙ "
+const val JOB_SEPARATOR = " · "
+
+/** A session title split into its job and thread halves. */
+data class JobThreadTitle(val job: String, val thread: String?) {
+    /** "Tetris · razvoj" — the title without the marker. */
+    val display: String get() = if (thread.isNullOrBlank()) job else job + JOB_SEPARATOR + thread
+}
+
+/** "⚙ Tetris · razvoj" → job "Tetris", thread "razvoj"; null for an ordinary conversation. */
+fun parseJobThreadTitle(title: String): JobThreadTitle? {
+    val trimmed = title.trim()
+    if (!trimmed.startsWith(JOB_MARKER)) return null
+    val rest = trimmed.removePrefix(JOB_MARKER).trim()
+    if (rest.isEmpty()) return null
+    // Split on the FIRST separator: a thread name may itself contain " · ".
+    val split = rest.indexOf(JOB_SEPARATOR)
+    val job = (if (split < 0) rest else rest.substring(0, split)).trim()
+    if (job.isEmpty()) return null
+    val thread = if (split < 0) null else rest.substring(split + JOB_SEPARATOR.length).trim()
+    return JobThreadTitle(job = job, thread = thread?.takeIf { it.isNotEmpty() })
+}
+
 data class SessionRow(
     val id: String,
     val title: String,
@@ -71,9 +99,13 @@ data class SessionRow(
     val messageCount: Int,
     val source: String,
     val endedAt: Double? = null,
+    /** "⚙ Tetris · razvoj" → "Tetris"; null for an ordinary conversation. */
+    val jobName: String? = null,
+    /** "⚙ Tetris · razvoj" → "razvoj"; null when the title carries no thread name. */
+    val threadName: String? = null,
 ) {
-    /** A headless run (job), not a conversation the user started. */
-    val isJob: Boolean get() = source.lowercase() in JOB_SOURCES
+    /** A job thread (by title marker) or a headless run, not a conversation the user started. */
+    val isJob: Boolean get() = jobName != null || source.lowercase() in JOB_SOURCES
 
     /** A job session that has not finished yet. */
     val running: Boolean get() = isJob && endedAt == null
@@ -81,12 +113,77 @@ data class SessionRow(
     /** The job parked on a question (its last message carries the DECISION: line). */
     val needsDecision: Boolean get() = isJob && preview.contains("DECISION:")
 
+    /** The title without the marker: "Tetris · razvoj". */
+    val displayTitle: String
+        get() {
+            val job = jobName ?: return title
+            val thread = threadName
+            return if (thread.isNullOrBlank()) job else job + JOB_SEPARATOR + thread
+        }
+
     companion object {
         // Sessions started outside the phone: a CLI job run (`hermes chat -q --source cli`,
         // which the gateway stores as "local"), a kanban worker, or a headless oneshot run.
         // The phone's own chats are "mobile", the TUI's are "tui".
         val JOB_SOURCES = setOf("local", "cli", "kanban", "oneshot", "tool")
     }
+}
+
+/** What a job as a whole is doing, loudest thread first: a parked thread outranks a busy one. */
+enum class JobState { RUNNING, NEEDS_DECISION, IDLE }
+
+/**
+ * One job and the threads (sessions) that run under it.
+ *
+ * Threads are separate sessions so a job can work in one while the user talks in another; the
+ * drawer shows one row per job, the job screen lists the threads. The group is as loud as its
+ * loudest thread: running if any thread runs, needsDecision if any thread is parked.
+ */
+data class JobGroup(
+    /** Stable identity: the job name, or "session:<id>" for a job with no ⚙ marker. */
+    val key: String,
+    val name: String,
+    val threads: List<SessionRow>,
+) {
+    val running: Boolean get() = threads.any { it.running }
+
+    val needsDecision: Boolean get() = threads.any { it.needsDecision }
+
+    /** The one word the drawer shows for the job. */
+    val state: JobState get() = when {
+        needsDecision -> JobState.NEEDS_DECISION
+        running -> JobState.RUNNING
+        else -> JobState.IDLE
+    }
+
+    /** The thread that summarises the job: the most recently started one. */
+    val newest: SessionRow? get() = threads.maxByOrNull { it.startedAt }
+
+    /** Start stamp of the newest thread, used to order the jobs. */
+    val lastActivity: Double get() = newest?.startedAt ?: 0.0
+}
+
+/**
+ * Buckets the job rows of a session list into their jobs: newest job first, each job's threads
+ * newest first. A ⚙ title joins its job; a job without the marker (a bare CLI run) is its own.
+ */
+fun groupJobs(rows: List<SessionRow>): List<JobGroup> {
+    val buckets = LinkedHashMap<String, MutableList<SessionRow>>()
+    for (row in rows) {
+        if (!row.isJob) continue
+        buckets.getOrPut(row.jobName ?: "id:" + row.id) { mutableListOf() }.add(row)
+    }
+    return buckets
+        .map { (key, threads) ->
+            val ordered = threads.sortedByDescending { it.startedAt }
+            JobGroup(
+                key = key,
+                // A markerless job has no name of its own: its title is the best label there is.
+                name = ordered.first().jobName ?: ordered.first().title,
+                threads = ordered,
+            )
+        }
+        .sortedByDescending { it.lastActivity }
 }
 
 data class ClarifyQuestion(
@@ -155,8 +252,8 @@ data class HermesUiState(
     val link: LinkState = LinkState.Idle,
     val account: String = "",
     val sessions: List<SessionRow> = emptyList(),
-    /** Long-running job sessions (oneshot/kanban), kept out of the conversation list. */
-    val jobs: List<SessionRow> = emptyList(),
+    /** Jobs (headless runs and ⚙ job threads), one entry per job; kept out of the chat list. */
+    val jobs: List<JobGroup> = emptyList(),
     val currentRuntimeId: String? = null,
     val currentStoredId: String? = null,
     val title: String = "",
@@ -186,15 +283,22 @@ data class HermesUiState(
     val connected: Boolean get() = link is LinkState.Ready
 }
 
-fun JsonObject.toSessionRow(): SessionRow = SessionRow(
-    id = str("id"),
-    title = str("title").ifBlank { "Bez naslova" },
-    preview = str("preview"),
-    startedAt = double("started_at"),
-    messageCount = int("message_count"),
-    source = str("source"),
-    endedAt = strOrNull("ended_at")?.toDoubleOrNull(),
-)
+fun JsonObject.toSessionRow(): SessionRow {
+    val title = str("title").ifBlank { "Bez naslova" }
+    // "⚙ Tetris · razvoj" is a job thread; any other title is an ordinary conversation.
+    val parsed = parseJobThreadTitle(title)
+    return SessionRow(
+        id = str("id"),
+        title = title,
+        preview = str("preview"),
+        startedAt = double("started_at"),
+        messageCount = int("message_count"),
+        source = str("source"),
+        endedAt = strOrNull("ended_at")?.toDoubleOrNull(),
+        jobName = parsed?.job,
+        threadName = parsed?.thread,
+    )
+}
 
 fun JsonObject.toClarifyQuestion(): ClarifyQuestion = ClarifyQuestion(
     qid = str("qid"),

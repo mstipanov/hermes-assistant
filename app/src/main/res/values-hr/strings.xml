@@ -50,6 +50,14 @@
     <string name="job_running">radi</string>
     <string name="job_done">gotovo</string>
     <string name="job_decision">traži odluku</string>
+    <plurals name="job_thread_count">
+        <item quantity="one">%1$d dretva</item>
+        <item quantity="few">%1$d dretve</item>
+        <item quantity="other">%1$d dretvi</item>
+    </plurals>
+    <string name="job_thread_new_title">Nova dretva u %1$s</string>
+    <string name="job_thread_name_hint">Naziv dretve</string>
+    <string name="create">Stvori</string>
     <string name="start">Pokreni</string>
     <string name="set_up">Postavi</string>
     <string name="attachment">Prilog</string>

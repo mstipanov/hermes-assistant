@@ -674,7 +674,7 @@ fun SessionRowItem(
     }
 }
 
-private fun relativeTime(context: Context, epochSeconds: Long): String {
+internal fun relativeTime(context: Context, epochSeconds: Long): String {
     if (epochSeconds <= 0) return ""
     val now = System.currentTimeMillis() / 1000
     val diff = (now - epochSeconds).coerceAtLeast(0)

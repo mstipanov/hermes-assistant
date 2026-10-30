@@ -35,6 +35,9 @@ import hr.sting.hermes.data.MessageRole
 import hr.sting.hermes.data.PendingAttachment
 import hr.sting.hermes.data.QueuedMessage
 import hr.sting.hermes.data.SessionRow
+import hr.sting.hermes.data.JOB_MARKER
+import hr.sting.hermes.data.JOB_SEPARATOR
+import hr.sting.hermes.data.groupJobs
 import hr.sting.hermes.data.RpcError
 import hr.sting.hermes.data.SettingsStore
 import hr.sting.hermes.data.arr
@@ -473,7 +476,7 @@ class HermesController(private val app: Application) {
             _ui.update {
                 it.copy(
                     sessions = rows.filter { row -> !row.isJob },
-                    jobs = rows.filter { row -> row.isJob },
+                    jobs = groupJobs(rows),
                 )
             }
             notifyParkedJobs(rows)
@@ -647,7 +650,12 @@ class HermesController(private val app: Application) {
                     AppLog.add("resume $storedId ignored: superseded by a newer switch")
                     return@fold
                 }
-                val row = _ui.value.sessions.firstOrNull { item -> item.id == storedId }
+                // The row may be a conversation or a job thread; both lists carry the title.
+                val state = _ui.value
+                val row = state.sessions.firstOrNull { item -> item.id == storedId }
+                    ?: state.jobs.asSequence()
+                        .flatMap { job -> job.threads.asSequence() }
+                        .firstOrNull { item -> item.id == storedId }
                 applySession(fresh, fallbackStoredId = storedId, fallbackTitle = row?.title)
                 applied = true
             },
@@ -755,6 +763,64 @@ class HermesController(private val app: Application) {
                 )
             }
             createSession()
+        }
+    }
+
+    /**
+     * Start another thread inside an existing job.
+     *
+     * A thread is an ordinary mobile session whose title is "⚙ <job> · <thread>": the marker is
+     * the only thing that keeps it grouped under its job, and every thread is its own session so
+     * the phone conversation stays free while the job works. The session is created and selected
+     * the same way [newChat] does it, and the list is refreshed so the job appears at once.
+     */
+    fun createJobThread(jobName: String, threadName: String) {
+        val job = jobName.trim()
+        val thread = threadName.trim()
+        if (job.isEmpty() || thread.isEmpty()) return
+        val title = JOB_MARKER + job + JOB_SEPARATOR + thread
+        awaitingAutoListen = false
+        autoListenJob?.cancel()
+        // Leaving the current conversation: the same cleanup as newChat().
+        switchJob?.cancel()
+        switchGeneration++
+        _ui.update { it.copy(queued = emptyList()) }
+        if (_ui.value.running) interrupt()
+        stopVoice()
+        stopTts()
+        scope.launch {
+            _ui.update {
+                it.copy(
+                    currentRuntimeId = null,
+                    currentStoredId = null,
+                    title = title,
+                    messages = emptyList(),
+                    running = false,
+                    approval = null,
+                    clarify = null,
+                    error = null,
+                )
+            }
+            val client = rpc ?: return@launch
+            AppLog.add("create job thread: $title")
+            try {
+                // No cwd: session.list does not carry one, so the app has none to copy from the
+                // job's other threads; the server keeps its own default working directory.
+                val result = client.call(
+                    "session.create",
+                    jsonObject(
+                        "source" to "mobile",
+                        "title" to title,
+                    ),
+                )
+                applySession(result, fallbackTitle = title)
+                AppLog.add("create job thread -> ${result.str("session_id")}")
+                _ui.update { it.copy(link = LinkState.Ready, error = null) }
+                loadSessions()
+            } catch (error: Exception) {
+                AppLog.add("create job thread failed: ${humanError(error)}")
+                _ui.update { it.copy(error = humanError(error), running = false) }
+            }
         }
     }
 

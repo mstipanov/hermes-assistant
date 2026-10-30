@@ -111,6 +111,7 @@ fun ChatScreen(
     onConnect: () -> Unit,
     onNewChat: () -> Unit,
     onSelectSession: (String) -> Unit,
+    onCreateJobThread: (String, String) -> Unit,
     onOpenSettings: () -> Unit,
     onInput: (String) -> Unit,
     onSend: () -> Unit,
@@ -141,6 +142,8 @@ fun ChatScreen(
     val attachmentNotLoaded = stringResource(R.string.attachment_not_loaded)
     var assistantRoleHeld by remember { mutableStateOf(AssistantSettings.isRoleHeld(context)) }
     var assistantBannerDismissed by rememberSaveable { mutableStateOf(false) }
+    // The job whose thread list is open, by group key so a list refresh does not close it.
+    var openJob by rememberSaveable { mutableStateOf<String?>(null) }
     val voiceDiag by VoiceDiagnostics.state.collectAsStateWithLifecycle()
     val inputFocus = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -226,6 +229,10 @@ fun ChatScreen(
                     onSelectSession = { id ->
                         scope.launch { drawerState.close() }
                         onSelectSession(id)
+                    },
+                    onOpenJob = { key ->
+                        scope.launch { drawerState.close() }
+                        openJob = key
                     },
                     onSettings = {
                         scope.launch { drawerState.close() }
@@ -422,6 +429,24 @@ fun ChatScreen(
                 )
             }
         }
+    }
+
+    // The job screen sits above the chat, so opening a thread returns to that thread's chat.
+    val openJobGroup = openJob?.let { key -> state.jobs.firstOrNull { it.key == key } }
+    if (openJobGroup != null) {
+        JobThreadsScreen(
+            job = openJobGroup,
+            currentStoredId = state.currentStoredId,
+            onSelectThread = { id ->
+                openJob = null
+                onSelectSession(id)
+            },
+            onCreateThread = { jobName, threadName ->
+                openJob = null
+                onCreateJobThread(jobName, threadName)
+            },
+            onDismiss = { openJob = null },
+        )
     }
 }
 
@@ -902,6 +927,7 @@ private fun DrawerContent(
     state: HermesUiState,
     onNewChat: () -> Unit,
     onSelectSession: (String) -> Unit,
+    onOpenJob: (String) -> Unit,
     onSettings: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
@@ -951,11 +977,11 @@ private fun DrawerContent(
                         modifier = Modifier.padding(start = 10.dp, top = 8.dp, bottom = 4.dp),
                     )
                 }
-                items(state.jobs, key = { "job-" + it.id }) { job ->
-                    SessionRowItem(
-                        session = job,
-                        current = job.id == state.currentStoredId,
-                        onClick = { onSelectSession(job.id) },
+                items(state.jobs, key = { "job-" + it.key }) { job ->
+                    JobGroupItem(
+                        job = job,
+                        current = job.threads.any { thread -> thread.id == state.currentStoredId },
+                        onClick = { onOpenJob(job.key) },
                     )
                 }
                 item(key = "jobs-divider") {

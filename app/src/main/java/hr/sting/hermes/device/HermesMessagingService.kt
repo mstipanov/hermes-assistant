@@ -4,6 +4,7 @@ import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import hr.sting.hermes.R
 import hr.sting.hermes.data.SettingsStore
+import hr.sting.hermes.data.parseJobThreadTitle
 import hr.sting.hermes.util.AppLog
 
 /**
@@ -66,6 +67,15 @@ class HermesMessagingService : FirebaseMessagingService() {
 
     private fun showDone(data: Map<String, String>) {
         val sessionId = data["session_id"].orEmpty().trim()
+        // A job thread names itself ("Tetris · razvoj") in the title, with the result as the
+        // body; a bare job keeps the generic "Job finished" heading and its detail line.
+        val thread = parseJobThreadTitle(data["title"].orEmpty().trim())
+        if (thread != null) {
+            val body = data["body"].orEmpty().trim()
+                .ifBlank { getString(R.string.job_finished_body) }
+            JobNotifier.notifyMessage(this, sessionId, thread.display, body)
+            return
+        }
         val detail = data["title"].orEmpty().trim().ifBlank { data["body"].orEmpty().trim() }
             .ifBlank { getString(R.string.job_finished_body) }
         JobNotifier.notifyMessage(

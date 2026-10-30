@@ -133,6 +133,7 @@ class MainActivity : ComponentActivity() {
                         onConnect = core::connect,
                         onNewChat = core::newChat,
                         onSelectSession = core::selectSession,
+                        onCreateJobThread = core::createJobThread,
                         onOpenSettings = core::openSettings,
                         onInput = core::updateInput,
                         onSend = { core.sendMessage() },
