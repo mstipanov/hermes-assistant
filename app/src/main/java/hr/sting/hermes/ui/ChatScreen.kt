@@ -7,6 +7,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -80,6 +81,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.core.content.ContextCompat
 import hr.sting.hermes.R
 import androidx.compose.ui.Modifier
@@ -938,6 +940,13 @@ private fun DrawerContent(
     onOpenJob: (String) -> Unit,
     onSettings: () -> Unit,
 ) {
+    // The sheet reads top to bottom: the conversation in use, the jobs that want the user, then
+    // everything settled. Older conversations stay folded behind "Više" so the sheet opens short.
+    var showOlder by rememberSaveable { mutableStateOf(false) }
+    val lastSession = state.sessions.firstOrNull()
+    val olderSessions = if (showOlder) state.sessions.drop(1) else emptyList()
+    val activeJobs = state.jobs.filter { it.running || it.needsDecision }
+    val finishedJobs = state.jobs.filterNot { it.running || it.needsDecision }
     Column(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.padding(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -976,43 +985,73 @@ private fun DrawerContent(
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
         ) {
-            if (state.jobs.isNotEmpty()) {
-                item(key = "jobs-label") {
+            if (lastSession != null) {
+                item(key = "last-session-label") {
+                    DrawerSectionLabel(
+                        text = stringResource(R.string.last_session),
+                        // Nothing to unfold when the newest conversation is the only one.
+                        trailing = if (state.sessions.size > 1) {
+                            {
+                                DrawerLink(
+                                    text = stringResource(
+                                        if (showOlder) R.string.less else R.string.more,
+                                    ),
+                                    onClick = { showOlder = !showOlder },
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                    )
+                }
+                item(key = "last-session") {
+                    SessionRowItem(
+                        session = lastSession,
+                        current = lastSession.id == state.currentStoredId,
+                        onClick = { onSelectSession(lastSession.id) },
+                    )
+                }
+            }
+            if (activeJobs.isEmpty()) {
+                // No empty header: one muted line keeps the sheet quiet while nothing runs.
+                item(key = "active-jobs-empty") {
                     Text(
-                        stringResource(R.string.jobs_upper),
+                        stringResource(R.string.no_active_jobs),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = 10.dp, top = 8.dp, bottom = 4.dp),
                     )
                 }
-                items(state.jobs, key = { "job-" + it.key }) { job ->
+            } else {
+                item(key = "active-jobs-label") {
+                    DrawerSectionLabel(stringResource(R.string.active_jobs))
+                }
+                items(activeJobs, key = { "active-job-" + it.key }) { job ->
                     JobGroupItem(
                         job = job,
                         current = job.threads.any { thread -> thread.id == state.currentStoredId },
                         onClick = { onOpenJob(job.key) },
                     )
                 }
-                item(key = "jobs-divider") {
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
-                        modifier = Modifier.padding(vertical = 4.dp),
+            }
+            if (finishedJobs.isNotEmpty() || olderSessions.isNotEmpty()) {
+                item(key = "history-label") {
+                    DrawerSectionLabel(stringResource(R.string.history))
+                }
+                items(finishedJobs, key = { "history-job-" + it.key }) { job ->
+                    JobGroupItem(
+                        job = job,
+                        current = job.threads.any { thread -> thread.id == state.currentStoredId },
+                        onClick = { onOpenJob(job.key) },
                     )
                 }
-            }
-            item(key = "conversations-label") {
-                Text(
-                    stringResource(R.string.conversations_upper),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 10.dp, top = 8.dp, bottom = 4.dp),
-                )
-            }
-            items(state.sessions, key = { it.id }) { session ->
-                SessionRowItem(
-                    session = session,
-                    current = session.id == state.currentStoredId,
-                    onClick = { onSelectSession(session.id) },
-                )
+                items(olderSessions, key = { "history-session-" + it.id }) { session ->
+                    SessionRowItem(
+                        session = session,
+                        current = session.id == state.currentStoredId,
+                        onClick = { onSelectSession(session.id) },
+                    )
+                }
             }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
@@ -1033,6 +1072,41 @@ private fun DrawerContent(
             modifier = Modifier.padding(start = 18.dp, bottom = 14.dp),
         )
     }
+}
+
+@Composable
+private fun DrawerSectionLabel(
+    text: String,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        trailing?.invoke()
+    }
+}
+
+/** The small text button next to a section label ("Više" / "Manje"). */
+@Composable
+private fun DrawerLink(text: String, onClick: () -> Unit) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+    )
 }
 
 @Composable

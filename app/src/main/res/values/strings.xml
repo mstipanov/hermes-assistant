@@ -45,11 +45,15 @@
     <string name="new_chat">New chat</string>
     <string name="no_sessions">No previous sessions yet.</string>
     <string name="sessions">Conversations</string>
-    <string name="conversations_upper">CONVERSATIONS</string>
-    <string name="jobs_upper">JOBS</string>
     <string name="job_running">running</string>
     <string name="job_done">done</string>
     <string name="job_decision">needs a decision</string>
+    <string name="last_session">Last session</string>
+    <string name="active_jobs">Active jobs</string>
+    <string name="history">History</string>
+    <string name="no_active_jobs">no active jobs</string>
+    <string name="more">More</string>
+    <string name="less">Less</string>
     <plurals name="job_thread_count">
         <item quantity="one">%1$d thread</item>
         <item quantity="other">%1$d threads</item>

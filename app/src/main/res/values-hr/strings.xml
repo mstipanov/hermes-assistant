@@ -45,11 +45,15 @@
     <string name="new_chat">Novi razgovor</string>
     <string name="no_sessions">Još nema prethodnih sesija.</string>
     <string name="sessions">Razgovori</string>
-    <string name="conversations_upper">RAZGOVORI</string>
-    <string name="jobs_upper">ZADACI</string>
     <string name="job_running">radi</string>
     <string name="job_done">gotovo</string>
     <string name="job_decision">traži odluku</string>
+    <string name="last_session">Zadnja sesija</string>
+    <string name="active_jobs">Aktivni zadaci</string>
+    <string name="history">Povijest</string>
+    <string name="no_active_jobs">nema aktivnih zadataka</string>
+    <string name="more">Više</string>
+    <string name="less">Manje</string>
     <plurals name="job_thread_count">
         <item quantity="one">%1$d dretva</item>
         <item quantity="few">%1$d dretve</item>
