@@ -123,6 +123,11 @@
         <item quantity="other">%d messages</item>
     </plurals>
 
+    <!-- Gateway internal events (a process/delegation completion that woke the agent) -->
+    <string name="internal_event">internal event</string>
+    <string name="show_details">show details</string>
+    <string name="hide_details">hide details</string>
+
     <!-- Chat screen -->
     <string name="voice_mode">Voice mode</string>
     <string name="wake_word_off_title">Hey Hermes is off</string>

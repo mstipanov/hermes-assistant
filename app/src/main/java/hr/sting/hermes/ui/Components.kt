@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Warning
@@ -71,6 +72,11 @@ import java.util.Locale
 
 @Composable
 fun MessageBubble(message: ChatMessage, onFileRetry: (String) -> Unit = {}) {
+    // A gateway internal event is machinery the user did not write: it never becomes a user bubble.
+    if (message.internal) {
+        InternalEventRow(message)
+        return
+    }
     when (message.role) {
         MessageRole.USER -> Row(
             modifier = Modifier.fillMaxWidth(),
@@ -127,6 +133,76 @@ fun MessageBubble(message: ChatMessage, onFileRetry: (String) -> Unit = {}) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.fillMaxWidth(),
             )
+        }
+    }
+}
+
+/**
+ * A gateway internal event: a background process or a delegation completion that re-entered the
+ * session as a user turn so the agent would wake up. It is left-aligned and quiet — never the
+ * green user bubble — and only its first line is open by default; the rest is a monospace block
+ * behind a toggle, so the user can still see what woke the agent without the transcript shouting.
+ */
+@Composable
+private fun InternalEventRow(message: ChatMessage) {
+    var expanded by remember(message.id) { mutableStateOf(false) }
+    val lines = remember(message.id) {
+        message.text.lines().map { it.trimEnd() }.filter { it.isNotBlank() }
+    }
+    val headline = lines.firstOrNull().orEmpty()
+    val details = lines.drop(1).joinToString("\n")
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.Start,
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Settings,
+            contentDescription = stringResource(R.string.internal_event),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+            modifier = Modifier
+                .padding(top = 2.dp)
+                .size(14.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.internal_event),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+            )
+            Text(
+                text = headline,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = if (expanded) Int.MAX_VALUE else 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+            if (details.isNotBlank()) {
+                Text(
+                    text = stringResource(
+                        if (expanded) R.string.hide_details else R.string.show_details,
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
+                    modifier = Modifier
+                        .padding(top = 2.dp)
+                        .clickable { expanded = !expanded },
+                )
+                AnimatedVisibility(visible = expanded) {
+                    SelectionContainer {
+                        Text(
+                            text = details,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                }
+            }
         }
     }
 }
