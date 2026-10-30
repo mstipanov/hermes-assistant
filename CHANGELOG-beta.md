@@ -3,6 +3,9 @@
 Beta builds ship features before they reach the stable release. The app keeps the same package and
 is signed with the same key, so installing a beta replaces the stable build on your phone.
 
+## 0.55-beta18
+- **The session sheet is organised by what you actually do.** It opens with your last session and a "Više" toggle for the rest, then "Aktivni zadaci" (only jobs that are running or waiting for a decision, with a quiet hint when there are none), then "Povijest" with the finished jobs and older conversations.
+
 ## 0.55-beta17
 - **Large job sessions open again.** A thread with a long transcript is now resumed lazily (the newest part first) instead of being refused by the gateway's size guard, and a failed resume restores the previous conversation instead of leaving an empty screen.
 - **No more permanent "radi".** A session that a CLI run left open is treated as finished once it has been quiet for five minutes.
