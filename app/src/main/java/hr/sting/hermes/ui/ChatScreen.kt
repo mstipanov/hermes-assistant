@@ -111,6 +111,7 @@ fun ChatScreen(
     onConnect: () -> Unit,
     onNewChat: () -> Unit,
     onSelectSession: (String) -> Unit,
+    onOpenThread: (String) -> Unit,
     onCreateJobThread: (String, String) -> Unit,
     onOpenSettings: () -> Unit,
     onInput: (String) -> Unit,
@@ -341,13 +342,15 @@ fun ChatScreen(
                 }
 
                 Box(modifier = Modifier.weight(1f)) {
-                    if (state.messages.isEmpty()) {
+                    // The main chat renders the HOME conversation only: a job thread has its own
+                    // screen (ThreadChatScreen) and never appears here.
+                    if (state.homeMessages.isEmpty()) {
                         EmptyState(onSuggestion = { text ->
                             onInput(text)
                             onSend()
                         })
                     } else {
-                        MessageList(state.messages, onFileRetry)
+                        MessageList(state.homeMessages, onFileRetry)
                     }
                 }
 
@@ -431,7 +434,8 @@ fun ChatScreen(
         }
     }
 
-    // The job screen sits above the chat, so opening a thread returns to that thread's chat.
+    // The job screen sits above the chat: picking a thread opens it in its own view (the home
+    // conversation stays untouched behind it), and a new thread is created as the home session.
     val openJobGroup = openJob?.let { key -> state.jobs.firstOrNull { it.key == key } }
     if (openJobGroup != null) {
         JobThreadsScreen(
@@ -439,7 +443,7 @@ fun ChatScreen(
             currentStoredId = state.currentStoredId,
             onSelectThread = { id ->
                 openJob = null
-                onSelectSession(id)
+                onOpenThread(id)
             },
             onCreateThread = { jobName, threadName ->
                 openJob = null
@@ -451,7 +455,7 @@ fun ChatScreen(
 }
 
 @Composable
-private fun MessageList(messages: List<ChatMessage>, onFileRetry: (String) -> Unit) {
+internal fun MessageList(messages: List<ChatMessage>, onFileRetry: (String) -> Unit) {
     val listState = rememberLazyListState()
     // Pinned means the newest message is on screen: only then does growing content follow the
     // bottom. Scrolling up to read history un-pins the list and suspends auto-scrolling.
@@ -626,7 +630,7 @@ private fun AssistantBanner(onOpenSettings: () -> Unit, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun ConnectionBanner(link: LinkState, onRetry: () -> Unit) {
+internal fun ConnectionBanner(link: LinkState, onRetry: () -> Unit) {
     Surface(
         color = when (link) {
             is LinkState.Failed -> MaterialTheme.colorScheme.errorContainer
@@ -675,7 +679,7 @@ private fun ConnectionBanner(link: LinkState, onRetry: () -> Unit) {
 }
 
 @Composable
-private fun ErrorBanner(error: String, onDismiss: () -> Unit) {
+internal fun ErrorBanner(error: String, onDismiss: () -> Unit) {
     Surface(
         color = MaterialTheme.colorScheme.errorContainer,
         modifier = Modifier.fillMaxWidth(),
@@ -765,7 +769,7 @@ private fun VoicePanel(
 }
 
 @Composable
-private fun QueuedRow(count: Int, preview: String, onDrop: () -> Unit) {
+internal fun QueuedRow(count: Int, preview: String, onDrop: () -> Unit) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant,
         shape = RoundedCornerShape(16.dp),
@@ -806,7 +810,7 @@ private fun QueuedRow(count: Int, preview: String, onDrop: () -> Unit) {
 }
 
 @Composable
-private fun InputBar(
+internal fun InputBar(
     value: String,
     running: Boolean,
     hasAttachments: Boolean,
@@ -818,6 +822,8 @@ private fun InputBar(
     onCamera: () -> Unit,
     onGallery: () -> Unit,
     onFile: () -> Unit,
+    /** Text-only composer (a job thread): no attachment menu and no microphone. */
+    minimal: Boolean = false,
 ) {
     var attachMenu by remember { mutableStateOf(false) }
     Surface(
@@ -832,38 +838,40 @@ private fun InputBar(
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box {
-                IconButton(onClick = { attachMenu = true }) {
+            if (!minimal) {
+                Box {
+                    IconButton(onClick = { attachMenu = true }) {
+                        Icon(
+                            Icons.Filled.AttachFile,
+                            contentDescription = stringResource(R.string.attachment),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    DropdownMenu(expanded = attachMenu, onDismissRequest = { attachMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.take_photo)) },
+                            leadingIcon = { Icon(Icons.Filled.PhotoCamera, contentDescription = null) },
+                            onClick = { attachMenu = false; onCamera() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.from_gallery)) },
+                            leadingIcon = { Icon(Icons.Filled.Image, contentDescription = null) },
+                            onClick = { attachMenu = false; onGallery() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.file)) },
+                            leadingIcon = { Icon(Icons.Filled.InsertDriveFile, contentDescription = null) },
+                            onClick = { attachMenu = false; onFile() },
+                        )
+                    }
+                }
+                IconButton(onClick = onMic) {
                     Icon(
-                        Icons.Filled.AttachFile,
-                        contentDescription = stringResource(R.string.attachment),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        Icons.Filled.Mic,
+                        contentDescription = stringResource(R.string.cd_voice),
+                        tint = MaterialTheme.colorScheme.primary,
                     )
                 }
-                DropdownMenu(expanded = attachMenu, onDismissRequest = { attachMenu = false }) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.take_photo)) },
-                        leadingIcon = { Icon(Icons.Filled.PhotoCamera, contentDescription = null) },
-                        onClick = { attachMenu = false; onCamera() },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.from_gallery)) },
-                        leadingIcon = { Icon(Icons.Filled.Image, contentDescription = null) },
-                        onClick = { attachMenu = false; onGallery() },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.file)) },
-                        leadingIcon = { Icon(Icons.Filled.InsertDriveFile, contentDescription = null) },
-                        onClick = { attachMenu = false; onFile() },
-                    )
-                }
-            }
-            IconButton(onClick = onMic) {
-                Icon(
-                    Icons.Filled.Mic,
-                    contentDescription = stringResource(R.string.cd_voice),
-                    tint = MaterialTheme.colorScheme.primary,
-                )
             }
             BasicTextField(
                 value = value,

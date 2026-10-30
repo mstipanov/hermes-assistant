@@ -248,6 +248,29 @@ data class UpdateInfo(
     val sha256: String? = null,
 )
 
+/**
+ * A job thread opened on top of the home conversation.
+ *
+ * The thread is its own session with its own transcript: the home conversation stays in
+ * [HermesUiState.homeMessages] (what the main chat and the orb render) and the thread lives here,
+ * so opening a job never costs the conversation the user was having. [draft] is the thread's own
+ * composer text — the home chat keeps its [HermesUiState.input] untouched while the thread is open.
+ */
+data class ThreadState(
+    /** Durable id of the thread's session; what the notification extra carries. */
+    val storedId: String,
+    /** Runtime id the turn is submitted to; null until the lazy resume lands. */
+    val runtimeId: String? = null,
+    /** The session's title, "⚙ Tetris · razvoj" — the top bar of the thread view. */
+    val title: String = "",
+    val messages: List<ChatMessage> = emptyList(),
+    val running: Boolean = false,
+    /** The thread's own composer text, never the home chat's. */
+    val draft: String = "",
+    /** True while the lazy resume is in flight. */
+    val loading: Boolean = false,
+)
+
 data class UpdateUiState(
     val checking: Boolean = false,
     val available: UpdateInfo? = null,
@@ -278,9 +301,13 @@ data class HermesUiState(
     val currentStoredId: String? = null,
     val title: String = "",
     val model: String = "",
-    val messages: List<ChatMessage> = emptyList(),
+    /** The home conversation: the main chat and the orb render this and never a thread's transcript. */
+    val homeMessages: List<ChatMessage> = emptyList(),
+    /** The home chat's composer text; a thread has its own draft in [ThreadState.draft]. */
     val input: String = "",
     val running: Boolean = false,
+    /** The job thread opened on top of the home conversation; null on the normal chat. */
+    val thread: ThreadState? = null,
     val approval: ApprovalPrompt? = null,
     val clarify: ClarifyPrompt? = null,
     val deviceConfirm: DeviceActionPrompt? = null,
@@ -301,6 +328,15 @@ data class HermesUiState(
     val update: UpdateUiState = UpdateUiState(),
 ) {
     val connected: Boolean get() = link is LinkState.Ready
+
+    /** The transcript of the conversation on screen: the open thread's, or the home conversation's. */
+    val visibleMessages: List<ChatMessage> get() = thread?.messages ?: homeMessages
+
+    /** The draft of the conversation on screen: a thread has its own, the home chat keeps [input]. */
+    val visibleDraft: String get() = thread?.draft ?: input
+
+    /** True while the conversation on screen — home or the open thread — has a turn running. */
+    val visibleRunning: Boolean get() = thread?.running ?: running
 }
 
 /** [nowSeconds] is the clock the [SessionRow.running] decision is taken with — one read per list refresh. */

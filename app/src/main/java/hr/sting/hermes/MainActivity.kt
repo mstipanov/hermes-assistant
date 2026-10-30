@@ -22,6 +22,7 @@ import hr.sting.hermes.ui.OnboardingScreen
 import hr.sting.hermes.data.LinkState
 import hr.sting.hermes.device.JobNotifier
 import hr.sting.hermes.ui.SettingsScreen
+import hr.sting.hermes.ui.ThreadChatScreen
 import hr.sting.hermes.util.TrustedLaunch
 
 class MainActivity : ComponentActivity() {
@@ -75,9 +76,11 @@ class MainActivity : ComponentActivity() {
                     if (state.showSettings) core.closeSettings()
                     if (state.showActionPermissions) core.closeActionPermissions()
                     if (state.showOnboarding) core.closeOnboarding()
-                    mode = "chat"
                     pendingSessionId = null
-                    core.selectSession(jobId)
+                    // A job thread is its own screen on top of the home conversation: opening it
+                    // must not switch the session the user was talking in, and closing it returns
+                    // to whatever view (chat or orb) the home conversation was on.
+                    core.openThread(jobId)
                 }
 
                 LaunchedEffect(state.link, pendingListen, state.configured) {
@@ -97,6 +100,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                val openThread = state.thread
                 when {
                     state.showActionPermissions -> ActionPermissionsScreen(
                         state = state,
@@ -108,6 +112,26 @@ class MainActivity : ComponentActivity() {
                         state = state,
                         onTest = core::testConnection,
                         onSave = core::saveSettings,
+                    )
+
+                    // A job thread is a screen of its own: full-screen chat with a back arrow, on
+                    // top of the home conversation. The orb is never drawn while one is open, so
+                    // a thread's last reply can never reach it.
+                    openThread != null -> ThreadChatScreen(
+                        state = state,
+                        thread = openThread,
+                        onBack = core::closeThread,
+                        onConnect = core::connect,
+                        onInput = core::updateInput,
+                        onSend = { core.sendMessage() },
+                        onStop = core::interrupt,
+                        onApprove = core::approve,
+                        onConfirmDeviceAction = core::confirmDeviceAction,
+                        onClarify = core::answerClarify,
+                        onDismissRequest = core::dismissRequest,
+                        onClearMessage = core::clearError,
+                        onRemoveQueued = core::removeQueued,
+                        onFileRetry = core::retryFile,
                     )
 
                     state.showSettings -> SettingsScreen(
@@ -133,6 +157,7 @@ class MainActivity : ComponentActivity() {
                         onConnect = core::connect,
                         onNewChat = core::newChat,
                         onSelectSession = core::selectSession,
+                        onOpenThread = core::openThread,
                         onCreateJobThread = core::createJobThread,
                         onOpenSettings = core::openSettings,
                         onInput = core::updateInput,

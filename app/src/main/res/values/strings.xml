@@ -56,6 +56,11 @@
     </plurals>
     <string name="job_thread_new_title">New thread in %1$s</string>
     <string name="job_thread_name_hint">Thread name</string>
+    <string name="thread_fallback_title">Job thread</string>
+    <string name="thread_loading">Loading the thread…</string>
+    <string name="thread_empty">This thread has no messages yet.</string>
+    <string name="thread_not_loaded">The thread is still loading. Try again in a moment.</string>
+    <string name="thread_voice_home_only">Voice belongs to your main conversation — a job thread is text only.</string>
     <string name="older_messages_not_loaded">Older messages are not loaded in this view.</string>
     <string name="create">Create</string>
     <string name="start">Start</string>

@@ -103,7 +103,9 @@ fun AudioOnlyScreen(
     // animation frame invalidates only the orb's layer instead of recomposing this screen
     // (which used to re-sanitise the last reply and rebuild both gradients on every frame).
     val pulse = rememberOrbPulse(active = active, voiceState = voiceState)
-    val lastReply = state.messages.lastOrNull {
+    // Home conversation only: a job thread's reply lives in state.thread and is never spoken or
+    // drawn here (the thread has its own screen and the orb is not shown while it is open).
+    val lastReply = state.homeMessages.lastOrNull {
         it.role == MessageRole.ASSISTANT && it.text.isNotBlank()
     }
     val (status, hint) = when {

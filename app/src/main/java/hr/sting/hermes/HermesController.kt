@@ -35,6 +35,7 @@ import hr.sting.hermes.data.MessageRole
 import hr.sting.hermes.data.PendingAttachment
 import hr.sting.hermes.data.QueuedMessage
 import hr.sting.hermes.data.SessionRow
+import hr.sting.hermes.data.ThreadState
 import hr.sting.hermes.data.JOB_MARKER
 import hr.sting.hermes.data.JOB_SEPARATOR
 import hr.sting.hermes.data.groupJobs
@@ -146,6 +147,17 @@ class HermesController(private val app: Application) {
     private var switchJob: Job? = null
     /** Bumped by every switch so a resume that lands late cannot apply stale session state. */
     private var switchGeneration = 0
+    /**
+     * The home conversation as it was before a job thread was opened.
+     *
+     * [closeThread] puts it back verbatim — messages, title, ids, draft, queue and running flag —
+     * without a network round-trip, so a look at a job thread never costs the conversation the
+     * user was having. Null while no thread is open, and written only once per thread session: a
+     * second thread opened from a thread must not overwrite it.
+     */
+    private var homeSnapshot: HomeSnapshot? = null
+    /** In-flight thread load; a newer [openThread] or a [closeThread] cancels it. */
+    private var threadJob: Job? = null
     private var voiceJob: Job? = null
     private var ttsStarted = false
     private var turnWatchdogJob: Job? = null
@@ -441,6 +453,20 @@ class HermesController(private val app: Application) {
         } else {
             refreshCurrentSession()
         }
+        // A reconnect hands out new runtime ids; re-open the thread so a message typed in it does
+        // not hit a session the dashboard forgot. Only the thread is reloaded into the thread.
+        reloadThreadIfOpen()
+    }
+
+    /** Re-open the job thread on screen after a (re)connect; no-op when none is open. */
+    private fun reloadThreadIfOpen() {
+        val thread = _ui.value.thread ?: return
+        if (rpc?.isReady() != true) return
+        threadJob?.cancel()
+        val generation = ++switchGeneration
+        threadJob = scope.launch {
+            resumeSession(thread.storedId, generation = generation, intoThread = true)
+        }
     }
 
     private fun stopRpc() {
@@ -609,7 +635,7 @@ class HermesController(private val app: Application) {
             it.copy(
                 currentRuntimeId = null,
                 currentStoredId = null,
-                messages = emptyList(),
+                homeMessages = emptyList(),
                 running = false,
                 approval = null,
                 clarify = null,
@@ -635,24 +661,33 @@ class HermesController(private val app: Application) {
      * session the user is actually looking at. [previous] is the state [selectSession] cleared to
      * start the switch; a failed resume puts it back, because an empty chat with an error banner is
      * a dead screen.
+     *
+     * [intoThread] resumes into [HermesUiState.thread] instead of the home conversation (see
+     * [openThread]): the home ids, messages and draft stay untouched, a failure shows on the thread
+     * screen, and the stored last-session id is never changed by looking at a thread.
      */
     private suspend fun resumeSession(
         storedId: String,
         keepOnFailure: Boolean = true,
         generation: Int? = null,
         previous: HermesUiState? = null,
+        intoThread: Boolean = false,
     ): Boolean {
         val client = rpc
         if (client == null) {
             // Nothing to resume with: put the cleared session back instead of leaving the chat empty.
-            previous?.let { restoreSession(it) }
+            if (intoThread) {
+                failThread(app.getString(R.string.not_connected_check_settings))
+            } else {
+                previous?.let { restoreSession(it) }
+            }
             return false
         }
         // A session the app is already showing keeps the eager resume; anything else opens on the
         // tip. [previous] is the state before selectSession() cleared the ids, so the comparison is
-        // against the session that was actually on screen.
-        val lazy = storedId != (previous?.currentStoredId ?: _ui.value.currentStoredId)
-        AppLog.add("resume $storedId (lazy=$lazy)")
+        // against the session that was actually on screen. A thread is never that session.
+        val lazy = intoThread || storedId != (previous?.currentStoredId ?: _ui.value.currentStoredId)
+        AppLog.add("resume $storedId (lazy=$lazy, thread=$intoThread)")
         var omitted = false
         var result = runCatching { client.call("session.resume", resumeParams(storedId, lazy, omit = false)) }
         val refusal = result.exceptionOrNull()
@@ -668,13 +703,17 @@ class HermesController(private val app: Application) {
                     AppLog.add("resume $storedId ignored: superseded by a newer switch")
                     return@fold
                 }
-                // The row may be a conversation or a job thread; both lists carry the title.
-                val state = _ui.value
-                val row = state.sessions.firstOrNull { item -> item.id == storedId }
-                    ?: state.jobs.asSequence()
-                        .flatMap { job -> job.threads.asSequence() }
-                        .firstOrNull { item -> item.id == storedId }
-                applySession(fresh, fallbackStoredId = storedId, fallbackTitle = row?.title)
+                if (intoThread) {
+                    applyThread(fresh, storedId)
+                } else {
+                    // The row may be a conversation or a job thread; both lists carry the title.
+                    val state = _ui.value
+                    val row = state.sessions.firstOrNull { item -> item.id == storedId }
+                        ?: state.jobs.asSequence()
+                            .flatMap { job -> job.threads.asSequence() }
+                            .firstOrNull { item -> item.id == storedId }
+                    applySession(fresh, fallbackStoredId = storedId, fallbackTitle = row?.title)
+                }
                 // Not the whole transcript: either the tip-only retry, or a gateway that answered
                 // before hydrating. Say so instead of letting the screen look truncated.
                 if (omitted || fresh.bool("messages_omitted") || fresh.bool("hydrating")) {
@@ -692,7 +731,9 @@ class HermesController(private val app: Application) {
                 }
                 val message = humanError(error)
                 AppLog.add("resume failed: $message")
-                if (!keepOnFailure) {
+                if (intoThread) {
+                    failThread(message)
+                } else if (!keepOnFailure) {
                     settingsStore.update { it.copy(lastSessionId = null) }
                 } else {
                     if (previous != null) restoreSession(previous)
@@ -731,7 +772,7 @@ class HermesController(private val app: Application) {
                 currentStoredId = before.currentStoredId,
                 title = before.title,
                 model = before.model,
-                messages = before.messages,
+                homeMessages = before.homeMessages,
                 running = before.running,
             )
         }
@@ -767,11 +808,7 @@ class HermesController(private val app: Application) {
             ?: result.strOrNull("session_key")
             ?: fallbackStoredId
         val info = result.obj("info") ?: JsonObject(emptyMap())
-        val messages = result.objects("messages")
-            .mapNotNull { it.toChatMessage() }
-            .filter { message ->
-                !(message.role == MessageRole.SYSTEM && message.text.isBlank())
-            }
+        val messages = transcriptOf(result)
         val title = info.str("title").ifBlank {
             fallbackTitle?.takeIf { it.isNotBlank() } ?: app.getString(R.string.new_chat)
         }
@@ -783,7 +820,7 @@ class HermesController(private val app: Application) {
                 currentStoredId = storedId,
                 title = title,
                 model = model,
-                messages = messages,
+                homeMessages = messages,
                 running = running,
                 error = null,
                 approval = null,
@@ -795,7 +832,17 @@ class HermesController(private val app: Application) {
         }
     }
 
+    /** The transcript a `session.resume`/`session.create` reply carries, as the chat renders it. */
+    private fun transcriptOf(result: JsonObject): List<ChatMessage> =
+        result.objects("messages")
+            .mapNotNull { it.toChatMessage() }
+            .filter { message ->
+                !(message.role == MessageRole.SYSTEM && message.text.isBlank())
+            }
+
     fun newChat() {
+        // Leaving a job thread first puts the home conversation back before it is replaced.
+        closeThread()
         awaitingAutoListen = false
         autoListenJob?.cancel()
         // Leaving for a fresh session also invalidates a switch still in flight.
@@ -814,7 +861,7 @@ class HermesController(private val app: Application) {
                     currentRuntimeId = null,
                     currentStoredId = null,
                     title = app.getString(R.string.new_chat),
-                    messages = emptyList(),
+                    homeMessages = emptyList(),
                     running = false,
                     approval = null,
                     clarify = null,
@@ -838,6 +885,8 @@ class HermesController(private val app: Application) {
         val thread = threadName.trim()
         if (job.isEmpty() || thread.isEmpty()) return
         val title = JOB_MARKER + job + JOB_SEPARATOR + thread
+        // The new thread is created as the home conversation, so any open thread goes first.
+        closeThread()
         awaitingAutoListen = false
         autoListenJob?.cancel()
         // Leaving the current conversation: the same cleanup as newChat().
@@ -853,7 +902,7 @@ class HermesController(private val app: Application) {
                     currentRuntimeId = null,
                     currentStoredId = null,
                     title = title,
-                    messages = emptyList(),
+                    homeMessages = emptyList(),
                     running = false,
                     approval = null,
                     clarify = null,
@@ -884,6 +933,8 @@ class HermesController(private val app: Application) {
     }
 
     fun selectSession(storedId: String) {
+        // A switch replaces the home conversation, so an open thread is closed first.
+        closeThread()
         awaitingAutoListen = false
         autoListenJob?.cancel()
         // Queued text belongs to the conversation it was typed in and must never be posted into a different one.
@@ -905,7 +956,7 @@ class HermesController(private val app: Application) {
                 currentRuntimeId = null,
                 currentStoredId = null,
                 error = null,
-                messages = emptyList(),
+                homeMessages = emptyList(),
                 running = false,
             )
         }
@@ -918,12 +969,189 @@ class HermesController(private val app: Application) {
         val client = rpc ?: return
         scope.launch {
             runCatching { client.call("session.delete", jsonObject("session_id" to storedId)) }
+            if (_ui.value.thread?.storedId == storedId) closeThread()
             if (_ui.value.currentStoredId == storedId) {
                 newChat()
             }
             loadSessions()
         }
     }
+
+    // ── Job threads ───────────────────────────────────────────────────────
+
+    /**
+     * True while a job thread is open over the home conversation.
+     *
+     * The home session keeps [HermesUiState.currentRuntimeId], [HermesUiState.homeMessages] and its
+     * input while the thread runs in [HermesUiState.thread]; the UI shows the thread instead of the
+     * chat, and the orb is not shown at all.
+     */
+    val threadOpen: Boolean get() = _ui.value.thread != null
+
+    /**
+     * Open a job thread over the home conversation.
+     *
+     * The home session is snapshotted first ([HomeSnapshot]) and never touched afterwards: the
+     * thread's transcript is resumed into [HermesUiState.thread], not into the home messages, so
+     * [closeThread] can put the conversation back exactly as it was. The snapshot is taken once —
+     * a second thread opened from inside a thread keeps the original home state.
+     *
+     * A home turn still running is stopped first: its deltas would otherwise stream into a frozen
+     * snapshot nobody sees, and the server would keep spending tokens on a reply the user cannot
+     * read until the thread closes.
+     */
+    fun openThread(storedId: String) {
+        val id = storedId.trim()
+        if (id.isEmpty()) return
+        val state = _ui.value
+        if (state.thread?.storedId == id && !state.thread.loading) return
+        awaitingAutoListen = false
+        autoListenJob?.cancel()
+        if (state.running) interrupt()
+        stopVoice()
+        stopTts()
+        // The home queue belongs to the home conversation: it is snapshotted below and set aside,
+        // so nothing typed for the thread can be posted into it (and vice versa).
+        drainJob?.cancel()
+        switchJob?.cancel()
+        val generation = ++switchGeneration
+        val current = _ui.value
+        if (homeSnapshot == null) {
+            homeSnapshot = HomeSnapshot(
+                runtimeId = current.currentRuntimeId,
+                storedId = current.currentStoredId,
+                title = current.title,
+                model = current.model,
+                messages = current.homeMessages,
+                input = current.input,
+                queued = current.queued,
+                // The turn was just interrupted, so the snapshot is a settled conversation.
+                running = false,
+            )
+        }
+        val title = sessionTitle(id)
+        AppLog.add("open thread $id ($title)")
+        _ui.update {
+            it.copy(
+                thread = ThreadState(storedId = id, title = title, loading = true),
+                // The visible queue is the thread's now; the home queue waits in the snapshot.
+                queued = emptyList(),
+            )
+        }
+        threadJob?.cancel()
+        threadJob = scope.launch {
+            resumeSession(id, generation = generation, intoThread = true)
+        }
+    }
+
+    /**
+     * Close the thread and put the home conversation back, exactly as it was.
+     *
+     * No round-trip: the snapshot holds the messages, the ids, the title, the draft, the queue and
+     * the running flag the home chat had when the thread was opened. The ids are the ones the
+     * gateway gave that session, so the next message goes to the same conversation the user left.
+     */
+    fun closeThread() {
+        val snapshot = homeSnapshot
+        if (_ui.value.thread == null && snapshot == null) return
+        homeSnapshot = null
+        threadJob?.cancel()
+        // A resume that lands after the close must not paint into the restored home conversation.
+        switchGeneration++
+        AppLog.add("close thread -> home ${snapshot?.storedId}")
+        _ui.update { state ->
+            if (snapshot == null) {
+                state.copy(thread = null)
+            } else {
+                state.copy(
+                    thread = null,
+                    currentRuntimeId = snapshot.runtimeId,
+                    currentStoredId = snapshot.storedId,
+                    title = snapshot.title,
+                    model = snapshot.model,
+                    homeMessages = snapshot.messages,
+                    input = snapshot.input,
+                    queued = snapshot.queued,
+                    running = snapshot.running,
+                    error = null,
+                )
+            }
+        }
+        // A home message queued before the thread was opened may go now: its turn is over.
+        drainQueue()
+    }
+
+    /** The row title of [storedId] — "⚙ Tetris · razvoj" — or an empty string when it is not listed yet. */
+    private fun sessionTitle(storedId: String): String {
+        val state = _ui.value
+        state.sessions.firstOrNull { it.id == storedId }?.let { return it.title }
+        return state.jobs.asSequence()
+            .flatMap { job -> job.threads.asSequence() }
+            .firstOrNull { it.id == storedId }
+            ?.title
+            .orEmpty()
+    }
+
+    /**
+     * The runtime id of the conversation on screen.
+     *
+     * A thread is only ever interrupted in its own session: while one is open the home runtime id is
+     * deliberately not a fallback, or stopping a thread would stop the home turn instead.
+     */
+    private fun visibleRuntimeId(): String? {
+        val state = _ui.value
+        val thread = state.thread
+        return if (thread != null) thread.runtimeId else state.currentRuntimeId
+    }
+
+    /**
+     * Load a resumed thread into [HermesUiState.thread].
+     *
+     * Deliberately does not touch the home ids or the stored [hr.sting.hermes.data.SettingsStore]
+     * last-session id: the thread is a look over the conversation, not a switch of it, and opening
+     * one must not change what the next launch resumes.
+     */
+    private fun applyThread(result: JsonObject, storedId: String) {
+        val runtimeId = result.str("session_id")
+        val info = result.obj("info") ?: JsonObject(emptyMap())
+        val running = info.bool("running") || result.bool("running")
+        _ui.update { state ->
+            val thread = state.thread ?: return@update state
+            state.copy(
+                thread = thread.copy(
+                    storedId = storedId,
+                    runtimeId = runtimeId.ifBlank { thread.runtimeId },
+                    title = info.str("title").ifBlank { thread.title },
+                    messages = transcriptOf(result),
+                    running = running,
+                    loading = false,
+                ),
+            )
+        }
+    }
+
+    /** The thread could not be opened: say so on the thread screen, never by emptying the home chat. */
+    private fun failThread(message: String) {
+        _ui.update { state ->
+            val thread = state.thread ?: return@update state
+            state.copy(thread = thread.copy(loading = false, running = false), error = message)
+        }
+    }
+
+    /**
+     * The home conversation as it was when a thread was opened — restored verbatim by [closeThread].
+     * The queue is part of it because queued text belongs to the conversation it was typed in.
+     */
+    private data class HomeSnapshot(
+        val runtimeId: String?,
+        val storedId: String?,
+        val title: String,
+        val model: String,
+        val messages: List<ChatMessage>,
+        val input: String,
+        val queued: List<QueuedMessage>,
+        val running: Boolean,
+    )
 
     // ── Voice ─────────────────────────────────────────────────────────────
 
@@ -944,6 +1172,12 @@ class HermesController(private val app: Application) {
     fun startVoice() {
         awaitingAutoListen = false
         autoListenJob?.cancel()
+        // The voice loop belongs to the home conversation: a job thread is text only, and a reply
+        // spoken from behind the thread view would be a reply the orb must never render.
+        if (_ui.value.thread != null) {
+            _ui.update { it.copy(notice = app.getString(R.string.thread_voice_home_only)) }
+            return
+        }
         if (_ui.value.running) {
             _ui.update {
                 it.copy(notice = app.getString(R.string.hermes_still_answering))
@@ -1273,7 +1507,8 @@ class HermesController(private val app: Application) {
         val client = rest ?: return
         val text = SpeechText.sanitize(turnReply.toString()).ifBlank {
             SpeechText.sanitize(
-                _ui.value.messages.lastOrNull {
+                // The orb replays the home conversation; a thread's reply is never spoken.
+                _ui.value.homeMessages.lastOrNull {
                     it.role == MessageRole.ASSISTANT && it.text.isNotBlank()
                 }?.text.orEmpty(),
             )
@@ -1404,7 +1639,15 @@ class HermesController(private val app: Application) {
     // ── Turns ─────────────────────────────────────────────────────────────
 
     fun updateInput(value: String) {
-        _ui.update { it.copy(input = value) }
+        _ui.update { state ->
+            // A thread keeps its own draft: typing in it never touches the home chat's input.
+            val thread = state.thread
+            if (thread != null) {
+                state.copy(thread = thread.copy(draft = value))
+            } else {
+                state.copy(input = value)
+            }
+        }
     }
 
     fun addAttachment(attachment: PendingAttachment) {
@@ -1500,35 +1743,66 @@ class HermesController(private val app: Application) {
         return fileRefs
     }
 
-    fun sendMessage(text: String = _ui.value.input, fromVoice: Boolean = false) {
-        val trimmed = text.trim()
-        val attachments = _ui.value.pendingAttachments
+    /**
+     * Send the composer text of the conversation on screen.
+     *
+     * The default argument is empty on purpose: the draft is resolved here ([HermesUiState.visibleDraft]),
+     * so a message typed in a job thread goes out of the thread's draft and the home chat's input is
+     * left exactly as it was.
+     */
+    fun sendMessage(text: String = "", fromVoice: Boolean = false) {
+        val state = _ui.value
+        val thread = state.thread
+        val trimmed = text.trim().ifBlank { state.visibleDraft.trim() }
+        // Attachments are the home composer's: a thread sends text (jobs take their own files).
+        val attachments = if (thread == null) state.pendingAttachments else emptyList()
         if (trimmed.isEmpty() && attachments.isEmpty()) return
-        awaitingAutoListen = fromVoice
+        awaitingAutoListen = fromVoice && thread == null
         // A turn is running: the message waits instead of being thrown away, and the
         // composer is free for the next one.
-        if (_ui.value.running) {
-            _ui.update {
-                it.copy(
-                    queued = it.queued + QueuedMessage(text = trimmed, attachments = attachments),
-                    input = "",
-                    pendingAttachments = emptyList(),
-                    notice = app.getString(R.string.message_queued),
-                )
+        if (state.visibleRunning) {
+            _ui.update { current ->
+                val open = current.thread
+                val queued = current.queued + QueuedMessage(text = trimmed, attachments = attachments)
+                if (open != null) {
+                    current.copy(
+                        queued = queued,
+                        thread = open.copy(draft = ""),
+                        notice = app.getString(R.string.message_queued),
+                    )
+                } else {
+                    current.copy(
+                        queued = queued,
+                        input = "",
+                        pendingAttachments = emptyList(),
+                        notice = app.getString(R.string.message_queued),
+                    )
+                }
             }
             AppLog.add("message queued (${trimmed.length} chars, ${attachments.size} files)")
             return
         }
-        if (!submitTurn(trimmed, attachments, fromVoice)) return
+        if (!submitTurn(trimmed, attachments, fromVoice && thread == null)) return
         // The text and the attachments belong to the turn now; whatever is typed next is a
         // new message (it may be typed while this turn runs).
-        _ui.update { it.copy(input = "", pendingAttachments = emptyList()) }
+        _ui.update { current ->
+            val open = current.thread
+            if (open != null) {
+                current.copy(thread = open.copy(draft = ""))
+            } else {
+                current.copy(input = "", pendingAttachments = emptyList())
+            }
+        }
     }
 
     /**
      * Send one message. The direct path from [sendMessage] and the only path a queued
      * message takes ([drainQueue]). Returns false when the message could not be taken
      * because the link is down.
+     *
+     * The message goes to the conversation on screen: the open job thread when there is one,
+     * the home session otherwise. [threadId] is read once and every update is matched against it,
+     * so a thread closed while the send is in flight is not painted into the home chat.
      */
     private fun submitTurn(
         trimmed: String,
@@ -1544,23 +1818,36 @@ class HermesController(private val app: Application) {
             }
             return false
         }
+        val thread = _ui.value.thread
+        // A thread that has not finished its lazy resume has no runtime id yet: sending now would
+        // either fail or land in the home session.
+        if (thread != null && thread.runtimeId.isNullOrBlank()) {
+            _ui.update { it.copy(error = app.getString(R.string.thread_not_loaded)) }
+            return false
+        }
+        // The conversation this turn belongs to: null is the home chat.
+        val threadId = thread?.storedId
+        val threadSid = thread?.runtimeId
         stopTts()
         turnReply.clear()
         speechBuffer.clear()
         androidTtsFailed = false
-        speakThisTurn = fromVoice && _ui.value.settings.ttsEnabled
+        speakThisTurn = thread == null && fromVoice && _ui.value.settings.ttsEnabled
         AppLog.add(
-            "send message (${trimmed.length} chars, ${attachments.size} files, voice=$fromVoice, tts=$speakThisTurn)",
+            "send message (${trimmed.length} chars, ${attachments.size} files, voice=$fromVoice, " +
+                "tts=$speakThisTurn, thread=$threadId)",
         )
-        if (fromVoice && !_ui.value.settings.ttsEnabled) {
+        if (fromVoice && !_ui.value.settings.ttsEnabled && thread == null) {
             _ui.update {
                 it.copy(notice = app.getString(R.string.voice_replies_disabled_text_only))
             }
         }
         scope.launch {
             try {
-                if (_ui.value.currentRuntimeId == null) createSession()
-                val sid = _ui.value.currentRuntimeId ?: return@launch
+                val sid = threadSid ?: run {
+                    if (_ui.value.currentRuntimeId == null) createSession()
+                    _ui.value.currentRuntimeId
+                } ?: return@launch
                 val fileRefs = if (attachments.isNotEmpty()) {
                     _ui.update { it.copy(notice = app.getString(R.string.sending_attachments)) }
                     val refs = uploadAttachments(sid, attachments)
@@ -1582,14 +1869,24 @@ class HermesController(private val app: Application) {
                     if (isEmpty()) append(app.getString(R.string.attachment_prompt))
                 }
                 val userMessage = ChatMessage(role = MessageRole.USER, text = displayText)
-                _ui.update {
-                    it.copy(
-                        running = true,
-                        error = null,
-                        lastTurnFromVoice = fromVoice,
-                        voiceState = if (fromVoice) "thinking" else "idle",
-                        messages = it.messages + userMessage,
-                    )
+                _ui.update { state ->
+                    val open = state.thread
+                    if (threadId == null) {
+                        state.copy(
+                            running = true,
+                            error = null,
+                            lastTurnFromVoice = fromVoice,
+                            voiceState = if (fromVoice) "thinking" else "idle",
+                            homeMessages = state.homeMessages + userMessage,
+                        )
+                    } else if (open != null && open.storedId == threadId) {
+                        state.copy(
+                            thread = open.copy(messages = open.messages + userMessage, running = true),
+                            error = null,
+                        )
+                    } else {
+                        state
+                    }
                 }
                 startTurnWatchdog()
                 AppLog.add("prompt.submit sid=$sid")
@@ -1618,7 +1915,8 @@ class HermesController(private val app: Application) {
                             ),
                         )
                     } else {
-                        if (!isSessionNotFound(error)) throw error
+                        // Recovering rebuilds the HOME session; a thread send must not do that.
+                        if (!isSessionNotFound(error) || threadId != null) throw error
                         AppLog.add("prompt hit stale session, recovering once")
                         recoverSession()
                         val fresh = _ui.value.currentRuntimeId
@@ -1639,17 +1937,33 @@ class HermesController(private val app: Application) {
                 AppLog.add("prompt.submit -> ${submitted.str("status")}")
             } catch (error: Exception) {
                 AppLog.add("send failed: ${humanError(error)}")
-                _ui.update {
-                    // A failed send must not cost what the user typed: if the composer is
-                    // still untouched, the message goes back into it.
-                    val restore = it.input.isBlank() && it.pendingAttachments.isEmpty()
-                    it.copy(
-                        running = false,
-                        voiceState = "idle",
-                        error = humanError(error),
-                        input = if (restore) trimmed else it.input,
-                        pendingAttachments = if (restore) attachments else it.pendingAttachments,
-                    )
+                _ui.update { state ->
+                    val open = state.thread
+                    if (threadId != null) {
+                        // Nothing was posted: the text goes back into the thread's composer.
+                        if (open != null && open.storedId == threadId) {
+                            state.copy(
+                                thread = open.copy(
+                                    running = false,
+                                    draft = if (open.draft.isBlank()) trimmed else open.draft,
+                                ),
+                                error = humanError(error),
+                            )
+                        } else {
+                            state.copy(error = humanError(error))
+                        }
+                    } else {
+                        // A failed send must not cost what the user typed: if the composer is
+                        // still untouched, the message goes back into it.
+                        val restore = state.input.isBlank() && state.pendingAttachments.isEmpty()
+                        state.copy(
+                            running = false,
+                            voiceState = "idle",
+                            error = humanError(error),
+                            input = if (restore) trimmed else state.input,
+                            pendingAttachments = if (restore) attachments else state.pendingAttachments,
+                        )
+                    }
                 }
                 drainQueue()
             }
@@ -1675,7 +1989,7 @@ class HermesController(private val app: Application) {
 
     private fun sendNextQueued() {
         val state = _ui.value
-        if (state.running || state.queued.isEmpty()) return
+        if (state.visibleRunning || state.queued.isEmpty()) return
         if (state.link !is LinkState.Ready || rpc?.isReady() != true) return
         val next = state.queued.first()
         _ui.update { it.copy(queued = it.queued.drop(1)) }
@@ -1705,21 +2019,32 @@ class HermesController(private val app: Application) {
         stopTts()
         // Stop has to be visible at once: the RPC below can wait up to 35 s for Ready, and the
         // old order left the app "still answering" (with a spinning placeholder) the whole time.
+        // The turn being stopped is the one on screen: an open thread's, or the home chat's.
         _ui.update { state ->
-            state.copy(
-                running = false,
-                voiceState = "idle",
-                messages = state.messages.map { message ->
+            val thread = state.thread
+            val settled = { messages: List<ChatMessage> ->
+                messages.map { message ->
                     if (message.role == MessageRole.ASSISTANT && message.streaming) {
                         message.copy(streaming = false)
                     } else {
                         message
                     }
-                },
-            )
+                }
+            }
+            if (thread != null) {
+                state.copy(
+                    thread = thread.copy(running = false, messages = settled(thread.messages)),
+                )
+            } else {
+                state.copy(
+                    running = false,
+                    voiceState = "idle",
+                    homeMessages = settled(state.homeMessages),
+                )
+            }
         }
         val client = rpc
-        val sid = _ui.value.currentRuntimeId
+        val sid = visibleRuntimeId()
         if (client == null || sid == null) {
             drainQueue()
             return
@@ -1738,12 +2063,17 @@ class HermesController(private val app: Application) {
 
     private fun handleEvent(event: GatewayEvent) {
         val state = _ui.value
+        val thread = state.thread
         // While a switch is in flight the visible session is unknown (selectSession clears the
         // runtime id first). Events then belong to the session being left — or to the target,
         // whose state the resume replays — so they must not be painted into the cleared view.
-        val switching = switchJob?.isActive == true
-        if (event.sessionId != null && (switching || state.currentRuntimeId != null) &&
-            event.sessionId != state.currentRuntimeId
+        // A thread still loading is the same case: nothing of it is on screen yet.
+        val switching = switchJob?.isActive == true || (thread != null && thread.loading)
+        // While a thread is open only its session may be painted: the home conversation is a
+        // frozen snapshot and must not move underneath the thread view.
+        val active = if (thread != null) thread.runtimeId else state.currentRuntimeId
+        if (event.sessionId != null && (switching || active != null) &&
+            event.sessionId != active
         ) {
             if (event.type == "sessions.changed") scheduleSessionsRefresh()
             return
@@ -1770,7 +2100,7 @@ class HermesController(private val app: Application) {
                 // A voice turn must still be spoken, so start TTS from the final text.
                 val ttsFailed = VoiceDiagnostics.state.value.lastTts?.startsWith("failed") == true
                 if (speakThisTurn && _ui.value.settings.ttsEnabled && (!ttsStarted || ttsFailed)) {
-                    val reply = _ui.value.messages.lastOrNull {
+                    val reply = _ui.value.visibleMessages.lastOrNull {
                         it.role == MessageRole.ASSISTANT && it.text.isNotBlank()
                     }?.text ?: fullText
                     if (reply.isNotBlank()) {
@@ -1790,10 +2120,10 @@ class HermesController(private val app: Application) {
                 val text = event.payload.str("text")
                 if (text.isNotBlank()) {
                     _ui.update { current ->
-                        val messages = current.messages
+                        val messages = current.visibleMessages
                         val last = messages.lastOrNull { it.role == MessageRole.ASSISTANT }
                         if (last != null && last.reasoning.isBlank()) {
-                            current.copy(messages = messages.replace(last.id) { it.copy(reasoning = text) })
+                            current.withVisibleMessages(messages.replace(last.id) { it.copy(reasoning = text) })
                         } else {
                             current
                         }
@@ -1802,16 +2132,35 @@ class HermesController(private val app: Application) {
             }
             "session.title" -> {
                 val title = event.payload.str("title")
-                if (title.isNotBlank()) _ui.update { it.copy(title = title) }
+                if (title.isNotBlank()) {
+                    _ui.update { current ->
+                        val thread = current.thread
+                        if (thread != null) {
+                            current.copy(thread = thread.copy(title = title))
+                        } else {
+                            current.copy(title = title)
+                        }
+                    }
+                }
             }
             "session.info" -> {
                 val info = event.payload
-                _ui.update {
-                    it.copy(
-                        model = info.str("model").ifBlank { it.model },
-                        title = info.str("title").ifBlank { it.title },
-                        running = info.bool("running") || it.running,
-                    )
+                _ui.update { current ->
+                    val thread = current.thread
+                    if (thread != null) {
+                        current.copy(
+                            thread = thread.copy(
+                                title = info.str("title").ifBlank { thread.title },
+                                running = info.bool("running") || thread.running,
+                            ),
+                        )
+                    } else {
+                        current.copy(
+                            model = info.str("model").ifBlank { current.model },
+                            title = info.str("title").ifBlank { current.title },
+                            running = info.bool("running") || current.running,
+                        )
+                    }
                 }
             }
             "error" -> {
@@ -1822,7 +2171,14 @@ class HermesController(private val app: Application) {
                 autoListenJob?.cancel()
                 speakThisTurn = false
                 stopTts()
-                _ui.update { it.copy(error = message, running = false, voiceState = "idle") }
+                _ui.update { current ->
+                    val thread = current.thread
+                    if (thread != null) {
+                        current.copy(error = message, thread = thread.copy(running = false))
+                    } else {
+                        current.copy(error = message, running = false, voiceState = "idle")
+                    }
+                }
                 drainQueue()
             }
             "approval.cancelled" -> _ui.update { it.copy(approval = null) }
@@ -1839,7 +2195,14 @@ class HermesController(private val app: Application) {
             "status.update" -> {
                 val running = event.payload["running"]?.toString()?.toBooleanStrictOrNull()
                 if (running != null) {
-                    _ui.update { it.copy(running = running) }
+                    _ui.update { current ->
+                        val thread = current.thread
+                        if (thread != null) {
+                            current.copy(thread = thread.copy(running = running))
+                        } else {
+                            current.copy(running = running)
+                        }
+                    }
                     // The server says the turn is over; a queue left over from a missing
                     // message.complete must not stall here.
                     if (!running) drainQueue()
@@ -1851,14 +2214,14 @@ class HermesController(private val app: Application) {
     private fun addAssistantPlaceholder() {
         startTurnWatchdog()
         _ui.update { state ->
-            val last = state.messages.lastOrNull()
+            val last = state.visibleMessages.lastOrNull()
             if (last?.role == MessageRole.ASSISTANT && last.streaming) return@update state
-            state.copy(
-                running = true,
-                messages = state.messages + ChatMessage(
+            state.withVisibleMessages(
+                state.visibleMessages + ChatMessage(
                     role = MessageRole.ASSISTANT,
                     streaming = true,
                 ),
+                runningNow = true,
             )
         }
     }
@@ -1866,24 +2229,17 @@ class HermesController(private val app: Application) {
     private fun appendDelta(delta: String) {
         if (delta.isEmpty()) return
         _ui.update { state ->
-            val last = state.messages.lastOrNull()
-            if (last?.role == MessageRole.ASSISTANT && last.streaming) {
-                state.copy(
-                    running = true,
-                    messages = state.messages.replace(last.id) {
-                        it.copy(text = it.text + delta)
-                    },
-                )
+            val last = state.visibleMessages.lastOrNull()
+            val messages = if (last?.role == MessageRole.ASSISTANT && last.streaming) {
+                state.visibleMessages.replace(last.id) { it.copy(text = it.text + delta) }
             } else {
-                state.copy(
-                    running = true,
-                    messages = state.messages + ChatMessage(
-                        role = MessageRole.ASSISTANT,
-                        text = delta,
-                        streaming = true,
-                    ),
+                state.visibleMessages + ChatMessage(
+                    role = MessageRole.ASSISTANT,
+                    text = delta,
+                    streaming = true,
                 )
             }
+            state.withVisibleMessages(messages, runningNow = true)
         }
     }
 
@@ -1891,23 +2247,23 @@ class HermesController(private val app: Application) {
         turnWatchdogJob?.cancel()
         AppLog.add("message.complete (${fullText.length} chars)")
         _ui.update { state ->
-            val index = state.messages.indexOfLast { it.role == MessageRole.ASSISTANT }
+            val index = state.visibleMessages.indexOfLast { it.role == MessageRole.ASSISTANT }
             val messages = if (index >= 0) {
-                val existing = state.messages[index]
-                state.messages.replace(existing.id) {
+                val existing = state.visibleMessages[index]
+                state.visibleMessages.replace(existing.id) {
                     it.copy(
                         text = fullText.ifBlank { it.text },
                         streaming = false,
                     )
                 }
             } else {
-                state.messages + ChatMessage(
+                state.visibleMessages + ChatMessage(
                     role = MessageRole.ASSISTANT,
                     text = fullText,
                     streaming = false,
                 )
             }
-            state.copy(messages = messages, running = false)
+            state.withVisibleMessages(messages, runningNow = false)
         }
         scheduleSessionsRefresh()
         // The turn is over: the next message typed while it ran may go now.
@@ -1917,13 +2273,11 @@ class HermesController(private val app: Application) {
     private fun appendThinking(delta: String) {
         if (delta.isBlank()) return
         _ui.update { state ->
-            val index = state.messages.indexOfLast { it.role == MessageRole.ASSISTANT }
+            val index = state.visibleMessages.indexOfLast { it.role == MessageRole.ASSISTANT }
             if (index < 0) return@update state
-            val message = state.messages[index]
-            state.copy(
-                messages = state.messages.replace(message.id) {
-                    it.copy(reasoning = it.reasoning + delta)
-                },
+            val message = state.visibleMessages[index]
+            state.withVisibleMessages(
+                state.visibleMessages.replace(message.id) { it.copy(reasoning = it.reasoning + delta) },
             )
         }
     }
@@ -1942,7 +2296,20 @@ class HermesController(private val app: Application) {
             toolContext = payload.strOrNull("context"),
             toolDone = false,
         )
-        _ui.update { it.copy(running = true, voiceState = if (it.voiceState == "idle") "thinking" else it.voiceState, messages = it.messages + tool) }
+        _ui.update { state ->
+            val messages = state.visibleMessages + tool
+            if (state.thread != null) {
+                // The orb belongs to the home conversation: a thread's tool chatter must not
+                // move its voice state.
+                state.withVisibleMessages(messages, runningNow = true)
+            } else {
+                state.copy(
+                    running = true,
+                    voiceState = if (state.voiceState == "idle") "thinking" else state.voiceState,
+                    homeMessages = messages,
+                )
+            }
+        }
     }
 
     private fun addToolComplete(payload: JsonObject) {
@@ -1953,10 +2320,10 @@ class HermesController(private val app: Application) {
             ?: result?.strOrNull("error")
             ?: payload["result"]?.toString()
         _ui.update { state ->
-            val index = state.messages.indexOfFirst { it.id == toolId }
+            val index = state.visibleMessages.indexOfFirst { it.id == toolId }
             if (index < 0) {
-                state.copy(
-                    messages = state.messages + ChatMessage(
+                state.withVisibleMessages(
+                    state.visibleMessages + ChatMessage(
                         role = MessageRole.TOOL,
                         toolName = payload.str("name").ifBlank {
                             app.getString(R.string.tool_default)
@@ -1966,13 +2333,32 @@ class HermesController(private val app: Application) {
                     ),
                 )
             } else {
-                val message = state.messages[index]
-                state.copy(
-                    messages = state.messages.replace(message.id) {
+                val message = state.visibleMessages[index]
+                state.withVisibleMessages(
+                    state.visibleMessages.replace(message.id) {
                         it.copy(toolResult = output, toolDone = true)
                     },
                 )
             }
+        }
+    }
+
+    /**
+     * The state with the transcript of the conversation on screen — the open job thread, or the
+     * home chat — replaced by [messages] and, when given, its running flag.
+     *
+     * Every streaming update goes through here, so a thread's turn can never paint into the home
+     * conversation and the home chat keeps behaving exactly as before when no thread is open.
+     */
+    private fun HermesUiState.withVisibleMessages(
+        messages: List<ChatMessage>,
+        runningNow: Boolean? = null,
+    ): HermesUiState {
+        val open = thread
+        return if (open != null) {
+            copy(thread = open.copy(messages = messages, running = runningNow ?: open.running))
+        } else {
+            copy(homeMessages = messages, running = runningNow ?: this.running)
         }
     }
 
@@ -1990,19 +2376,28 @@ class HermesController(private val app: Application) {
                     delay(TURN_SILENCE_TIMEOUT_MS - idleMs)
                     continue
                 }
-                if (!_ui.value.running) return@launch
+                // The turn on screen: an open thread's, or the home chat's.
+                if (!_ui.value.visibleRunning) return@launch
                 AppLog.add("turn watchdog: no events for ${TURN_SILENCE_TIMEOUT_MS / 1000}s")
-                _ui.update {
-                    it.copy(
-                        running = false,
-                        voiceState = "idle",
-                        error = app.getString(R.string.turn_timeout),
-                    )
+                _ui.update { state ->
+                    val thread = state.thread
+                    if (thread != null) {
+                        state.copy(
+                            thread = thread.copy(running = false),
+                            error = app.getString(R.string.turn_timeout),
+                        )
+                    } else {
+                        state.copy(
+                            running = false,
+                            voiceState = "idle",
+                            error = app.getString(R.string.turn_timeout),
+                        )
+                    }
                 }
                 // The server turn keeps running on its own; leaving it behind makes the
                 // next prompt.submit fail with "active turn lease".
                 val client = rpc
-                val sid = _ui.value.currentRuntimeId
+                val sid = visibleRuntimeId()
                 if (client != null && sid != null) {
                     runCatching {
                         client.call(
@@ -2231,7 +2626,7 @@ class HermesController(private val app: Application) {
         val messageId = UUID.randomUUID().toString()
         _ui.update {
             it.copy(
-                messages = it.messages + ChatMessage(
+                homeMessages = it.homeMessages + ChatMessage(
                     id = messageId,
                     role = MessageRole.FILE,
                     text = file.caption,
@@ -2246,7 +2641,7 @@ class HermesController(private val app: Application) {
 
     /** Retry from the failed card; no live server request is waiting for this answer. */
     fun retryFile(messageId: String) {
-        val message = _ui.value.messages.firstOrNull { it.id == messageId } ?: return
+        val message = _ui.value.homeMessages.firstOrNull { it.id == messageId } ?: return
         val file = message.file ?: return
         val client = rest ?: return
         updateFileMessage(messageId) {
@@ -2323,10 +2718,10 @@ class HermesController(private val app: Application) {
 
     private fun updateFileMessage(messageId: String, transform: (FileTransfer) -> FileTransfer) {
         _ui.update { state ->
-            val message = state.messages.firstOrNull { it.id == messageId } ?: return@update state
+            val message = state.homeMessages.firstOrNull { it.id == messageId } ?: return@update state
             val file = message.file ?: return@update state
             state.copy(
-                messages = state.messages.replace(messageId) { it.copy(file = transform(file)) },
+                homeMessages = state.homeMessages.replace(messageId) { it.copy(file = transform(file)) },
             )
         }
     }
@@ -2755,6 +3150,9 @@ class HermesController(private val app: Application) {
     fun logout() {
         val client = rest
         stopRpc()
+        // A thread (and the snapshot behind it) belongs to the session being logged out of.
+        homeSnapshot = null
+        threadJob?.cancel()
         scope.launch {
             runCatching { client?.clearSession() }
             settingsStore.clearCredentials()

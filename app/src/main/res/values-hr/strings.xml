@@ -57,6 +57,11 @@
     </plurals>
     <string name="job_thread_new_title">Nova dretva u %1$s</string>
     <string name="job_thread_name_hint">Naziv dretve</string>
+    <string name="thread_fallback_title">Dretva zadatka</string>
+    <string name="thread_loading">Učitavam dretvu…</string>
+    <string name="thread_empty">Ova dretva još nema poruka.</string>
+    <string name="thread_not_loaded">Dretva se još učitava. Pokušaj ponovno za koji trenutak.</string>
+    <string name="thread_voice_home_only">Glasovni unos pripada glavnom razgovoru — dretva zadatka je samo tekst.</string>
     <string name="older_messages_not_loaded">Starije poruke nisu učitane u ovom prikazu.</string>
     <string name="create">Stvori</string>
     <string name="start">Pokreni</string>
