@@ -464,11 +464,13 @@ class HermesController(private val app: Application) {
     private suspend fun loadSessions() {
         val client = rpc ?: return
         runCatching {
+            // One clock read for the whole list: it decides which job rows still look running.
+            val now = System.currentTimeMillis() / 1000.0
             // include_hidden: job runs (oneshot/kanban) are on the gateway's internal deny-list,
             // and the app shows them in their own "Zadaci" group instead of the chat list.
             client.call("session.list", jsonObject("limit" to 60, "include_hidden" to true))
                 .objects("sessions")
-                .map { it.toSessionRow() }
+                .map { it.toSessionRow(now) }
                 // The app no longer shares conversations with the Telegram bot: its
                 // sessions live in a separate world and are not offered here.
                 .filter { !it.source.equals("telegram", ignoreCase = true) }
@@ -621,27 +623,43 @@ class HermesController(private val app: Application) {
     /**
      * Resume a session by its durable stored id.
      *
+     * A session the app is NOT already showing is resumed lazily: `lazy` + `defer_history` keep the
+     * gateway on the tip of the transcript, so a job thread whose full transcript is over the
+     * gateway's `sessions.max_resume_messages` guard still opens instead of failing with "session too
+     * large". The session the app is already showing keeps the eager resume, so a normal chat loads
+     * whole. If the gateway refuses even the lazy read, one tip-only retry (`omit_messages`) opens the
+     * view and says older messages are not loaded.
+     *
      * [generation] stamps a switch started by [selectSession]: when a newer switch has bumped
      * [switchGeneration], the result of this round-trip is dropped instead of overwriting the
-     * session the user is actually looking at.
+     * session the user is actually looking at. [previous] is the state [selectSession] cleared to
+     * start the switch; a failed resume puts it back, because an empty chat with an error banner is
+     * a dead screen.
      */
     private suspend fun resumeSession(
         storedId: String,
         keepOnFailure: Boolean = true,
         generation: Int? = null,
+        previous: HermesUiState? = null,
     ): Boolean {
-        val client = rpc ?: return false
-        AppLog.add("resume $storedId")
-        val result = runCatching {
-            client.call(
-                "session.resume",
-                jsonObject(
-                    "session_id" to storedId,
-                    "lazy" to false,
-                    "omit_messages" to false,
-                    "inline_images" to false,
-                ),
-            )
+        val client = rpc
+        if (client == null) {
+            // Nothing to resume with: put the cleared session back instead of leaving the chat empty.
+            previous?.let { restoreSession(it) }
+            return false
+        }
+        // A session the app is already showing keeps the eager resume; anything else opens on the
+        // tip. [previous] is the state before selectSession() cleared the ids, so the comparison is
+        // against the session that was actually on screen.
+        val lazy = storedId != (previous?.currentStoredId ?: _ui.value.currentStoredId)
+        AppLog.add("resume $storedId (lazy=$lazy)")
+        var omitted = false
+        var result = runCatching { client.call("session.resume", resumeParams(storedId, lazy, omit = false)) }
+        val refusal = result.exceptionOrNull()
+        if (refusal != null && refusal !is CancellationException && isTranscriptTooLarge(refusal)) {
+            AppLog.add("resume $storedId refused as too large, retrying tip-only")
+            omitted = true
+            result = runCatching { client.call("session.resume", resumeParams(storedId, lazy = true, omit = true)) }
         }
         var applied = false
         result.fold(
@@ -657,6 +675,11 @@ class HermesController(private val app: Application) {
                         .flatMap { job -> job.threads.asSequence() }
                         .firstOrNull { item -> item.id == storedId }
                 applySession(fresh, fallbackStoredId = storedId, fallbackTitle = row?.title)
+                // Not the whole transcript: either the tip-only retry, or a gateway that answered
+                // before hydrating. Say so instead of letting the screen look truncated.
+                if (omitted || fresh.bool("messages_omitted") || fresh.bool("hydrating")) {
+                    _ui.update { it.copy(notice = app.getString(R.string.older_messages_not_loaded)) }
+                }
                 applied = true
             },
             onFailure = { error ->
@@ -667,15 +690,51 @@ class HermesController(private val app: Application) {
                     AppLog.add("resume $storedId dropped: superseded by a newer switch")
                     return@fold
                 }
-                AppLog.add("resume failed: ${humanError(error)}")
+                val message = humanError(error)
+                AppLog.add("resume failed: $message")
                 if (!keepOnFailure) {
                     settingsStore.update { it.copy(lastSessionId = null) }
                 } else {
-                    _ui.update { it.copy(error = humanError(error)) }
+                    if (previous != null) restoreSession(previous)
+                    _ui.update { it.copy(error = null, notice = message) }
                 }
             },
         )
         return applied
+    }
+
+    /** The `session.resume` params: [lazy] loads the tip only, [omit] leaves the transcript out of the reply. */
+    private fun resumeParams(storedId: String, lazy: Boolean, omit: Boolean): JsonObject = jsonObject(
+        "session_id" to storedId,
+        "lazy" to lazy,
+        "defer_history" to lazy,
+        "omit_messages" to omit,
+        "inline_images" to false,
+    )
+
+    /**
+     * The gateway's transcript guard: `sessions.max_resume_messages` (error 4130) refuses a resume
+     * whose stored transcript is too big to reload in one read. Older builds only say so in words.
+     */
+    private fun isTranscriptTooLarge(error: Throwable): Boolean {
+        if (error is RpcError && error.code == RESUME_TOO_LARGE_CODE) return true
+        val message = (error.message ?: "").lowercase()
+        return message.contains("too large") || message.contains("max_resume_messages") ||
+            message.contains("too long to reload")
+    }
+
+    /** Put back the session [selectSession] cleared for a switch that failed. */
+    private fun restoreSession(before: HermesUiState) {
+        _ui.update {
+            it.copy(
+                currentRuntimeId = before.currentRuntimeId,
+                currentStoredId = before.currentStoredId,
+                title = before.title,
+                model = before.model,
+                messages = before.messages,
+                running = before.running,
+            )
+        }
     }
 
     private fun isStaleSwitch(generation: Int?): Boolean =
@@ -837,6 +896,8 @@ class HermesController(private val app: Application) {
         // A newer tap wins: cancel the previous round-trip and invalidate its result.
         switchJob?.cancel()
         val generation = ++switchGeneration
+        // Snapshot BEFORE the clear below: a resume that fails puts this session back (see resumeSession).
+        val previous = _ui.value
         // Drop the old ids BEFORE the round-trip, so nothing sent while the resume is in
         // flight can be submitted to the session being left behind.
         _ui.update {
@@ -849,7 +910,7 @@ class HermesController(private val app: Application) {
             )
         }
         switchJob = scope.launch {
-            resumeSession(storedId, generation = generation)
+            resumeSession(storedId, generation = generation, previous = previous)
         }
     }
 
@@ -2734,6 +2795,9 @@ class HermesController(private val app: Application) {
 
         /** How often the session list is refreshed so a parked job is noticed (see startJobPoll). */
         const val JOB_POLL_INTERVAL_MS = 60_000L
+
+        /** Gateway error code for a transcript over `sessions.max_resume_messages` (resume too large). */
+        const val RESUME_TOO_LARGE_CODE = 4130
     }
 
     fun shutdown() {

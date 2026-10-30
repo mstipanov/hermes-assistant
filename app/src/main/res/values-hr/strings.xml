@@ -57,6 +57,7 @@
     </plurals>
     <string name="job_thread_new_title">Nova dretva u %1$s</string>
     <string name="job_thread_name_hint">Naziv dretve</string>
+    <string name="older_messages_not_loaded">Starije poruke nisu učitane u ovom prikazu.</string>
     <string name="create">Stvori</string>
     <string name="start">Pokreni</string>
     <string name="set_up">Postavi</string>

@@ -106,16 +106,22 @@ data class SessionRow(
     val messageCount: Int,
     val source: String,
     val endedAt: Double? = null,
+    /** Epoch seconds of the last activity the gateway saw; null when the row carries none. */
+    val lastActivityAt: Double? = null,
     /** "⚙ Tetris · razvoj" → "Tetris"; null for an ordinary conversation. */
     val jobName: String? = null,
     /** "⚙ Tetris · razvoj" → "razvoj"; null when the title carries no thread name. */
     val threadName: String? = null,
+    /**
+     * A job session the app shows as working: its row is open AND it saw activity within
+     * [ACTIVE_WINDOW_SECONDS]. Decided once, in [toSessionRow], because the job poll only
+     * republishes a list whose rows differ — a clock read inside a getter would leave a job that
+     * went quiet painted "running" for as long as nothing else about the list changed.
+     */
+    val running: Boolean = false,
 ) {
     /** A job thread (by title marker) or a headless run, not a conversation the user started. */
     val isJob: Boolean get() = jobName != null || source.lowercase() in JOB_SOURCES
-
-    /** A job session that has not finished yet. */
-    val running: Boolean get() = isJob && endedAt == null
 
     /** The job parked on a question (its last message carries the DECISION: line). */
     val needsDecision: Boolean get() = isJob && preview.contains("DECISION:")
@@ -129,6 +135,13 @@ data class SessionRow(
         }
 
     companion object {
+        /** A job quiet for this long is finished: a CLI run never closes its own row. */
+        const val ACTIVE_WINDOW_SECONDS = 300.0
+
+        /** True when [lastActivityAt] lies inside [ACTIVE_WINDOW_SECONDS] before [nowSeconds]. */
+        fun isActive(lastActivityAt: Double?, nowSeconds: Double): Boolean =
+            lastActivityAt != null && nowSeconds - lastActivityAt <= ACTIVE_WINDOW_SECONDS
+
         // Sessions started outside the phone: a CLI job run (`hermes chat -q --source cli`,
         // which the gateway stores as "local"), a kanban worker, or a headless oneshot run.
         // The phone's own chats are "mobile", the TUI's are "tui".
@@ -290,20 +303,28 @@ data class HermesUiState(
     val connected: Boolean get() = link is LinkState.Ready
 }
 
-fun JsonObject.toSessionRow(): SessionRow {
+/** [nowSeconds] is the clock the [SessionRow.running] decision is taken with — one read per list refresh. */
+fun JsonObject.toSessionRow(nowSeconds: Double = System.currentTimeMillis() / 1000.0): SessionRow {
     val title = str("title").ifBlank { "Bez naslova" }
     // "⚙ Tetris · razvoj" is a job thread; any other title is an ordinary conversation.
     val parsed = parseJobThreadTitle(title)
+    val source = str("source")
+    val endedAt = strOrNull("ended_at")?.toDoubleOrNull()
+    // A oneshot/CLI run leaves ended_at NULL forever; the last activity is what says a job is done.
+    val lastActivityAt = double("last_activity_at").takeIf { it > 0.0 }
+    val isJob = parsed?.job != null || source.lowercase() in SessionRow.JOB_SOURCES
     return SessionRow(
         id = str("id"),
         title = title,
         preview = str("preview"),
         startedAt = double("started_at"),
         messageCount = int("message_count"),
-        source = str("source"),
-        endedAt = strOrNull("ended_at")?.toDoubleOrNull(),
+        source = source,
+        endedAt = endedAt,
+        lastActivityAt = lastActivityAt,
         jobName = parsed?.job,
         threadName = parsed?.thread,
+        running = isJob && endedAt == null && SessionRow.isActive(lastActivityAt, nowSeconds),
     )
 }
 
