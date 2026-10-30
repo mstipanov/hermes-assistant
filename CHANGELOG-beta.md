@@ -3,6 +3,10 @@
 Beta builds ship features before they reach the stable release. The app keeps the same package and
 is signed with the same key, so installing a beta replaces the stable build on your phone.
 
+## 0.55-beta17
+- **Large job sessions open again.** A thread with a long transcript is now resumed lazily (the newest part first) instead of being refused by the gateway's size guard, and a failed resume restores the previous conversation instead of leaving an empty screen.
+- **No more permanent "radi".** A session that a CLI run left open is treated as finished once it has been quiet for five minutes.
+
 ## 0.55-beta16
 - **Zadaci have threads.** One job can now hold several sessions — `⚙ Tetris · razvoj`, `⚙ Tetris · istraživanje` — and the "Zadaci" group shows one row per job with its aggregated status. Tapping a job opens its thread list, with a "Nova sesija" button that names a new thread inside the same job.
 - **Internal gateway events no longer look like your messages.** A background process finishing, an async delegation returning — those wake the agent and stay in history, but they render as a quiet system line with "prikaži detalje" instead of a green bubble with a machine footer.
