@@ -21,7 +21,7 @@
     <string name="service_token_note">The service token is not embedded in the APK — enter it here only.</string>
     <string name="test_connection">Test connection</string>
     <string name="save_and_start">Save and start</string>
-    <string name="onboarding_tip">Tip: if the server is not publicly reachable, enter its local address (e.g. http://192.168.1.20:9119).</string>
+    <string name="onboarding_tip">Tip: use an https address. A LAN address over plain http needs a cleartext exception in network_security_config.xml and a rebuild.</string>
     <string name="save">Save</string>
     <string name="cancel">Cancel</string>
     <string name="back">Back</string>
