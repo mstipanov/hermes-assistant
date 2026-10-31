@@ -464,9 +464,6 @@
     <string name="access_hint">Grant the access in Android settings, then try again.</string>
     <string name="action_denied_by_policy">This action is denied in Settings → Action permissions.</string>
     <string name="action_denied_by_policy_hint">Change its Allow / Confirm / Deny switch to use it.</string>
-
-    <string name="action_send_message">Send messages</string>
-    <string name="action_send_message_desc">Open the SMS composer, or send directly when allowed.</string>
     <string name="action_set_timer">Set timer</string>
     <string name="action_set_timer_desc">Start a countdown timer.</string>
     <string name="action_show_alarms">Show alarms</string>

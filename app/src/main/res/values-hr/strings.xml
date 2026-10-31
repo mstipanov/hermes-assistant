@@ -467,9 +467,6 @@
     <string name="access_hint">Odobri pristup u Android postavkama pa pokušaj ponovno.</string>
     <string name="action_denied_by_policy">Ova je akcija odbijena u Postavkama → Dozvole za akcije.</string>
     <string name="action_denied_by_policy_hint">Promijeni Dozvoli / Pitaj / Odbij za tu akciju da bi je mogao koristiti.</string>
-
-    <string name="action_send_message">Slanje poruka</string>
-    <string name="action_send_message_desc">Otvori SMS sastavljač ili pošalji direktno kad je dopušteno.</string>
     <string name="action_set_timer">Postavi timer</string>
     <string name="action_set_timer_desc">Pokreni odbrojavanje.</string>
     <string name="action_show_alarms">Prikaži alarme</string>

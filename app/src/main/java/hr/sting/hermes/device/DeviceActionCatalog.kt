@@ -60,7 +60,6 @@ object DeviceActionCatalog {
     ) = DeviceActionSpec(id, label, description, policy, permissions, access, aliases)
 
     val all: List<DeviceActionSpec> = listOf(
-        spec("send_message", R.string.action_send_message, R.string.action_send_message_desc, ActionPolicy.CONFIRM),
         spec("set_timer", R.string.action_set_timer, R.string.action_set_timer_desc, aliases = listOf("timer")),
         spec("show_alarms", R.string.action_show_alarms, R.string.action_show_alarms_desc, aliases = listOf("alarms")),
         spec("navigate", R.string.action_navigate, R.string.action_navigate_desc, aliases = listOf("directions", "route")),
