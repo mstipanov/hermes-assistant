@@ -14,12 +14,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -35,6 +38,7 @@ import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.InsertDriveFile
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Menu
@@ -82,6 +86,8 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.core.content.ContextCompat
 import hr.sting.hermes.R
 import androidx.compose.ui.Modifier
@@ -101,6 +107,7 @@ import androidx.compose.ui.unit.dp
 import hr.sting.hermes.data.ChatMessage
 import hr.sting.hermes.data.HermesUiState
 import hr.sting.hermes.data.LinkState
+import hr.sting.hermes.data.MessageRole
 import hr.sting.hermes.data.PendingAttachment
 import hr.sting.hermes.util.AssistantSettings
 import hr.sting.hermes.voice.VoiceDiagnostics
@@ -145,6 +152,9 @@ fun ChatScreen(
     val attachmentNotLoaded = stringResource(R.string.attachment_not_loaded)
     var assistantRoleHeld by remember { mutableStateOf(AssistantSettings.isRoleHeld(context)) }
     var assistantBannerDismissed by rememberSaveable { mutableStateOf(false) }
+    // The service banner is dismissible: after a few starts the user knows where it lives, and the
+    // line must not keep eating the top of the conversation.
+    var voiceBannerDismissed by rememberSaveable { mutableStateOf(false) }
     // The job whose thread list is open, by group key so a list refresh does not close it.
     var openJob by rememberSaveable { mutableStateOf<String?>(null) }
     val voiceDiag by VoiceDiagnostics.state.collectAsStateWithLifecycle()
@@ -303,7 +313,12 @@ fun ChatScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(padding),
+                    .padding(padding)
+                    // The scaffold already spends the navigation-bar height at the bottom. Without
+                    // consuming it here the composer's IME padding would add a second block of dead
+                    // space between itself and the keyboard.
+                    .consumeWindowInsets(padding)
+                    .imePadding(),
             ) {
                 if (!state.connected) {
                     ConnectionBanner(state.link, onConnect)
@@ -317,9 +332,8 @@ fun ChatScreen(
                 }
 
                 if (!state.settings.handsFree) {
-                    HandsFreeBanner(
-                        title = stringResource(R.string.wake_word_off_title),
-                        subtitle = stringResource(R.string.wake_word_off_subtitle),
+                    VoiceBanner(
+                        text = stringResource(R.string.wake_word_off_title),
                         action = stringResource(R.string.enable),
                         onAction = {
                             if (ContextCompat.checkSelfPermission(
@@ -333,13 +347,13 @@ fun ChatScreen(
                             }
                         },
                     )
-                } else if (!voiceDiag.serviceRunning) {
-                    HandsFreeBanner(
-                        title = stringResource(R.string.voice_service_inactive_title),
-                        subtitle = voiceDiag.lastError
-                            ?: stringResource(R.string.voice_service_inactive_subtitle),
+                } else if (!voiceDiag.serviceRunning && !voiceBannerDismissed) {
+                    // Nothing at all while the service runs: the line only exists to fix it.
+                    VoiceBanner(
+                        text = stringResource(R.string.voice_service_inactive_title),
                         action = stringResource(R.string.start),
                         onAction = onStartVoiceService,
+                        onDismiss = { voiceBannerDismissed = true },
                     )
                 }
 
@@ -459,34 +473,120 @@ fun ChatScreen(
 @Composable
 internal fun MessageList(messages: List<ChatMessage>, onFileRetry: (String) -> Unit) {
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     // Pinned means the newest message is on screen: only then does growing content follow the
     // bottom. Scrolling up to read history un-pins the list and suspends auto-scrolling.
     val pinned by remember(listState) {
         derivedStateOf { !listState.canScrollForward }
     }
+    // What arrived while the user was reading history: counted instead of yanked into view.
+    var unread by remember { mutableStateOf(0) }
+    // How many messages are already accounted for, and in which conversation. The conversation is
+    // null until the first pass, which is what lands an opened conversation on its newest message.
+    var accounted by remember { mutableStateOf(0) }
+    var accountedSession by remember { mutableStateOf<String?>(null) }
     val lastLength = messages.lastOrNull()?.text?.length ?: 0
     // The first message id changes only when the shown session changes, so this is the first
     // load of a session: jump to the newest message once instead of animating the whole history.
     val sessionKey = messages.firstOrNull()?.id.orEmpty()
-    LaunchedEffect(sessionKey) {
-        if (messages.isNotEmpty()) {
+    LaunchedEffect(sessionKey, messages.size) {
+        if (accountedSession != sessionKey) {
+            // A different conversation starts at its newest message with a clean badge.
+            accountedSession = sessionKey
+            accounted = messages.size
+            unread = 0
+            if (messages.isNotEmpty()) listState.scrollToItem(messages.lastIndex)
+            return@LaunchedEffect
+        }
+        if (messages.size <= accounted) {
+            accounted = messages.size
+            return@LaunchedEffect
+        }
+        val added = messages.subList(accounted, messages.size)
+        accounted = messages.size
+        if (pinned) {
             listState.scrollToItem(messages.lastIndex)
+        } else {
+            // Only what Hermes sent counts: the user's own message is never "unread" for them,
+            // and a gateway-internal event is a quiet row rather than a new reply.
+            unread += added.count { it.role != MessageRole.USER && !it.internal }
         }
     }
     // Streaming updates follow the bottom instantly, but never yank a user who scrolled up.
-    LaunchedEffect(messages.size, lastLength) {
+    LaunchedEffect(lastLength) {
         if (pinned && messages.isNotEmpty()) {
             listState.scrollToItem(messages.lastIndex)
         }
     }
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+    // Back at the bottom, by the user's own scroll or by the button: the badge is spent.
+    LaunchedEffect(pinned) {
+        if (pinned) unread = 0
+    }
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            // Bottom padding stays small: the composer already carries its own margin, and every
+            // pixel here is dead space between the last message and the input row.
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            items(messages, key = { it.id }) { message ->
+                MessageBubble(message, onFileRetry)
+            }
+        }
+        if (unread > 0 && !pinned) {
+            JumpToLatestButton(
+                unread = unread,
+                onClick = {
+                    unread = 0
+                    scope.launch { listState.scrollToItem(messages.lastIndex) }
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 14.dp, bottom = 8.dp),
+            )
+        }
+    }
+}
+
+/**
+ * Telegram-style "back to the newest message": a round button with a down arrow and the number of
+ * messages that arrived while the user was reading history.
+ */
+@Composable
+private fun JumpToLatestButton(unread: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val description = stringResource(R.string.cd_jump_to_latest, unread)
+    Box(
+        modifier = modifier
+            .size(40.dp)
+            .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = description },
+        contentAlignment = Alignment.Center,
     ) {
-        items(messages, key = { it.id }) { message ->
-            MessageBubble(message, onFileRetry)
+        Icon(
+            Icons.Filled.KeyboardArrowDown,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.size(22.dp),
+        )
+        // The count rides on the button's top-right corner, half outside the round body.
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .offset(x = 4.dp, y = (-4).dp)
+                .sizeIn(minWidth = 18.dp, minHeight = 18.dp)
+                .background(MaterialTheme.colorScheme.error, CircleShape)
+                .padding(horizontal = 5.dp, vertical = 1.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = if (unread > 99) "99+" else unread.toString(),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onError,
+                maxLines = 1,
+            )
         }
     }
 }
@@ -550,41 +650,61 @@ private fun EmptyState(onSuggestion: (String) -> Unit) {
     }
 }
 
+/**
+ * A single line above the chat: the voice state, its action and — when the service banner is
+ * shown — an X that hides it for the app session. One row on purpose: a title, an explanation and
+ * a tall gap used to take a third of the screen away from the conversation.
+ */
 @Composable
-private fun HandsFreeBanner(
-    title: String,
-    subtitle: String,
+private fun VoiceBanner(
+    text: String,
     action: String,
     onAction: () -> Unit,
+    onDismiss: (() -> Unit)? = null,
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            modifier = Modifier.padding(start = 12.dp, end = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
                 Icons.Filled.Mic,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(16.dp),
             )
             Spacer(Modifier.width(8.dp))
-            Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelLarge,
+                // Never three lines: the sentence stays on one and ellipsizes on a narrow screen.
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                onClick = onAction,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            ) {
                 Text(
-                    title,
+                    text = action,
                     style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
                 )
             }
-            TextButton(onClick = onAction) { Text(action) }
+            if (onDismiss != null) {
+                IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = stringResource(R.string.voice_banner_dismiss),
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
     }
 }
@@ -830,19 +950,22 @@ internal fun InputBar(
     var attachMenu by remember { mutableStateOf(false) }
     Surface(
         color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(26.dp),
+        shape = RoundedCornerShape(24.dp),
+        // No IME padding here: the screen owns it (together with the scaffold insets), otherwise
+        // the composer sits a second keyboard-height above the keyboard.
         modifier = Modifier
             .fillMaxWidth()
-            .imePadding()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 10.dp, vertical = 4.dp),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+            // The row hugs its content: 40 dp controls and no vertical padding of its own, so the
+            // whole composer is one compact line instead of a tall block of empty surface.
+            modifier = Modifier.padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (!minimal) {
                 Box {
-                    IconButton(onClick = { attachMenu = true }) {
+                    IconButton(onClick = { attachMenu = true }, modifier = Modifier.size(40.dp)) {
                         Icon(
                             Icons.Filled.AttachFile,
                             contentDescription = stringResource(R.string.attachment),
@@ -867,7 +990,7 @@ internal fun InputBar(
                         )
                     }
                 }
-                IconButton(onClick = onMic) {
+                IconButton(onClick = onMic, modifier = Modifier.size(40.dp)) {
                     Icon(
                         Icons.Filled.Mic,
                         contentDescription = stringResource(R.string.cd_voice),
@@ -907,7 +1030,7 @@ internal fun InputBar(
                 },
             )
             if (running) {
-                IconButton(onClick = onStop) {
+                IconButton(onClick = onStop, modifier = Modifier.size(40.dp)) {
                     Icon(
                         Icons.Filled.Stop,
                         contentDescription = stringResource(R.string.stop),
@@ -917,7 +1040,11 @@ internal fun InputBar(
             }
             // Typing is allowed while a turn runs: Send then queues the message instead of
             // losing it, so the button stays next to Stop.
-            IconButton(onClick = onSend, enabled = value.isNotBlank() || hasAttachments) {
+            IconButton(
+                onClick = onSend,
+                modifier = Modifier.size(40.dp),
+                enabled = value.isNotBlank() || hasAttachments,
+            ) {
                 Icon(
                     Icons.Filled.Send,
                     contentDescription = stringResource(R.string.send),

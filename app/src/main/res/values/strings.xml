@@ -141,9 +141,9 @@
     <!-- Chat screen -->
     <string name="voice_mode">Voice mode</string>
     <string name="wake_word_off_title">Hey Hermes is off</string>
-    <string name="wake_word_off_subtitle">Enable always-on listening so Hermes can hear you even when the screen is off.</string>
     <string name="voice_service_inactive_title">Voice service is not running</string>
-    <string name="voice_service_inactive_subtitle">The service is stopped. Start it for \"Hey Hermes\".</string>
+    <string name="voice_banner_dismiss">Dismiss banner</string>
+    <string name="cd_jump_to_latest">Jump to the newest message, %1$d new</string>
     <string name="empty_chat_title">How can I help?</string>
     <string name="empty_chat_subtitle">Type or talk — Hermes has access to your Mac, Home Assistant, and tools.</string>
     <string name="suggestion_time">What time is it?</string>

@@ -4,7 +4,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -138,7 +140,11 @@ fun ThreadChatScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
+                .padding(padding)
+                // Same inset handling as the home chat: consume the scaffold's navigation-bar
+                // padding before the IME padding, or the composer floats a navbar above the keyboard.
+                .consumeWindowInsets(padding)
+                .imePadding(),
         ) {
             if (!state.connected) {
                 ConnectionBanner(state.link, onConnect)

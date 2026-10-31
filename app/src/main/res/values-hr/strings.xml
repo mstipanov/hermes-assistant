@@ -143,9 +143,9 @@
     <!-- Chat screen -->
     <string name="voice_mode">Glasovni način</string>
     <string name="wake_word_off_title">Hey Hermes nije uključen</string>
-    <string name="wake_word_off_subtitle">Uključi stalno slušanje da te Hermes čuje i kad je ekran ugašen.</string>
     <string name="voice_service_inactive_title">Glasovni servis nije aktivan</string>
-    <string name="voice_service_inactive_subtitle">Servis je zaustavljen. Pokreni ga za \"Hey Hermes\".</string>
+    <string name="voice_banner_dismiss">Sakrij obavijest</string>
+    <string name="cd_jump_to_latest">Skoči na najnoviju poruku, novih: %1$d</string>
     <string name="empty_chat_title">Kako mogu pomoći?</string>
     <string name="empty_chat_subtitle">Piši ili pričaj — Hermes ima pristup tvom Macu, Home Assistantu i alatima.</string>
     <string name="suggestion_time">Koliko je sati?</string>
