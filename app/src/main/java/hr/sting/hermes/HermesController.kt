@@ -2963,6 +2963,8 @@ class HermesController(private val app: Application) {
     // ── App update ─────────────────────────────────────────────────────────
 
     fun checkForUpdates() {
+        // A -PwithUpdater=false build has no channel: never poll and never show update state.
+        if (!BuildConfig.UPDATE_ENABLED) return
         if (_ui.value.update.checking || _ui.value.update.downloading) return
         _ui.update {
             it.copy(
@@ -3003,6 +3005,7 @@ class HermesController(private val app: Application) {
     }
 
     fun installUpdate() {
+        if (!BuildConfig.UPDATE_ENABLED) return
         val info = _ui.value.update.available ?: return
         if (_ui.value.update.downloading) return
         if (!app.packageManager.canRequestPackageInstalls()) {

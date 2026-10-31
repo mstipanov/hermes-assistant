@@ -2,6 +2,7 @@ package hr.sting.hermes.device
 
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
+import hr.sting.hermes.BuildConfig
 import hr.sting.hermes.R
 import hr.sting.hermes.data.SettingsStore
 import hr.sting.hermes.data.parseJobThreadTitle
@@ -25,6 +26,8 @@ import hr.sting.hermes.util.AppLog
 class HermesMessagingService : FirebaseMessagingService() {
     /** Cache a new token so `device_status` reports this one instead of the previous value. */
     override fun onNewToken(token: String) {
+        // -PwithFcm=false builds get no token, and must not cache one into the settings.
+        if (!BuildConfig.FCM_ENABLED) return
         AppLog.add("Push token refreshed")
         // The token is a credential for this phone: it is cached in the settings, never logged.
         runCatching { SettingsStore.shared(this).update { it.copy(fcmToken = token) } }

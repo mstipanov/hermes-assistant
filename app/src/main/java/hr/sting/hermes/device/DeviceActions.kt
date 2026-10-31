@@ -638,6 +638,9 @@ object DeviceActions {
      * fetch still answers with the previous value instead of nothing.
      */
     private suspend fun fcmToken(context: Context): String {
+        // Built with -PwithFcm=false there is no Firebase project in this APK: report no token
+        // and never touch the SDK (which would throw for want of a default FirebaseApp).
+        if (!BuildConfig.FCM_ENABLED) return ""
         val store = SettingsStore.shared(context)
         val cached = store.current.fcmToken
         val live = try {

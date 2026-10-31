@@ -2,12 +2,24 @@ import java.util.Properties
 
 plugins {
     id("com.android.application")
-    // Reads app/google-services.json and wires the Firebase project (hermes-assistant-hr) into
-    // the build. The build FAILS without that file, so a fresh clone has to bring it.
-    id("com.google.gms.google-services") version "4.4.3"
+    // Reads app/google-services.json and wires a Firebase project into the build. The build FAILS
+    // without that file, which is why the plugin is applied conditionally below: with
+    // -PwithFcm=false a fresh clone builds without any Firebase project at all.
+    id("com.google.gms.google-services") version "4.4.3" apply false
     id("org.jetbrains.kotlin.plugin.compose") version "2.4.20"
     id("org.jetbrains.kotlin.plugin.serialization") version "2.4.20"
 }
+
+// Two switches exist so the app can be built for someone else's server:
+//
+//   -PwithUpdater=false  no in-app updater: no distributor to poll, no Settings entry
+//   -PwithFcm=false      no push: Firebase is never initialised, no token is requested
+//
+// Both default to true, so a plain build behaves exactly as before.
+val withUpdater = (project.findProperty("withUpdater") as String?)?.toBooleanStrictOrNull() ?: true
+val withFcm = (project.findProperty("withFcm") as String?)?.toBooleanStrictOrNull() ?: true
+
+if (withFcm) apply(plugin = "com.google.gms.google-services")
 
 // Release signing lives outside the repository (keystore.properties is
 // gitignored). Without it `assembleRelease` produces an unsigned APK.
@@ -28,7 +40,18 @@ android {
         versionName = "0.55"
         // The in-app updater reads <UPDATE_BASE_URL>/version and only installs APKs from that
         // host. The beta build type overrides it so betas update from the beta channel.
+        //
+        // SELF-HOSTING: this default is this project's own distributor. Anyone building the app
+        // for their own server must point UPDATE_BASE_URL at their distributor (it must publish
+        // /version and host the APK itself), or build with -PwithUpdater=false to drop the
+        // updater, the update check and the Settings entry entirely.
         buildConfigField("String", "UPDATE_BASE_URL", "\"https://hermes-assistant.sting.hr\"")
+        buildConfigField("boolean", "UPDATE_ENABLED", withUpdater.toString())
+        // Push is optional too: -PwithFcm=false leaves Firebase out of the build — the messaging
+        // service stays disabled in the manifest, no token is ever requested, and device_status
+        // reports an empty fcm_token.
+        buildConfigField("boolean", "FCM_ENABLED", withFcm.toString())
+        manifestPlaceholders["fcmEnabled"] = withFcm.toString()
         ndk {
             abiFilters += listOf("arm64-v8a")
         }

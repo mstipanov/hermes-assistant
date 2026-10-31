@@ -71,9 +71,12 @@
             android:foregroundServiceType="microphone" />
 
         <!-- The push half of job notifications: FCM starts this even when the app process is
-             dead, so a job that parks on a DECISION reaches the phone. -->
+             dead, so a job that parks on a DECISION reaches the phone. Disabled by
+             -PwithFcm=false (the fcmEnabled manifest placeholder): without a Firebase project
+             the component must never be instantiated. -->
         <service
             android:name=".device.HermesMessagingService"
+            android:enabled="${fcmEnabled}"
             android:exported="false">
             <intent-filter>
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />

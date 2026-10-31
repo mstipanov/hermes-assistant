@@ -1,0 +1,18 @@
+diff --git a/tui_gateway/methods_session.py b/tui_gateway/methods_session.py
+index 29847639d0..e72b339d83 100644
+--- a/tui_gateway/methods_session.py
++++ b/tui_gateway/methods_session.py
+@@ -115,6 +115,13 @@ def _session_row_summary(row: dict, *, tip_row: dict | None = None, resolved_id=
+             "title": row.get("title") or "", "preview": tip_row.get("preview") or "",
+             "started_at": row.get("started_at") or 0, "message_count": tip_row.get("message_count") or 0,
+             "source": row.get("source") or "",
++            # ``ended_at`` is what tells a client whether a session is still running: the
++            # Android app groups job sessions (source local/kanban) and shows "running" while
++            # it is null. Without it every job row looks like it is still working.
++            "ended_at": row.get("ended_at"),
++            # A CLI/oneshot run can leave ended_at NULL (the row is never closed); the app uses
++            # this timestamp to stop calling such a job "running" forever.
++            "last_activity_at": row.get("last_activity_at") or row.get("started_at"),
+             # Durable lineage root for compressed conversations — the same field REST
+             # projects (api_server._session_response); RPC consumers (desktop pinning /
+             # lineage dedup) group on it. #66663.

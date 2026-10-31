@@ -50,14 +50,14 @@ fun OnboardingScreen(
     onSave: (AppSettings) -> Unit,
 ) {
     var draft by remember(state.settings) { mutableStateOf(state.settings.copy(hasCompletedOnboarding = true)) }
-    var showAdvanced by remember { mutableStateOf(true) }
+    // Cloudflare Access is optional and stays folded away unless the user already has a token.
+    var showCloudflare by remember {
+        mutableStateOf(draft.accessClientId.isNotBlank() || draft.accessClientSecret.isNotBlank())
+    }
     var showPassword by remember { mutableStateOf(false) }
     var showAccessSecret by remember { mutableStateOf(false) }
     var showApiToken by remember { mutableStateOf(false) }
-    val needsAccess = draft.serverUrl.contains("sting.hr", ignoreCase = true)
-    val accessReady = !needsAccess ||
-        (draft.accessClientId.isNotBlank() && draft.accessClientSecret.isNotBlank())
-    val readyToConnect = draft.serverUrl.isNotBlank() && accessReady &&
+    val readyToConnect = draft.serverUrl.isNotBlank() &&
         (draft.apiToken.isNotBlank() || (draft.username.isNotBlank() && draft.password.isNotBlank()))
 
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
@@ -89,6 +89,7 @@ fun OnboardingScreen(
                 value = draft.serverUrl,
                 onValueChange = { draft = draft.copy(serverUrl = it) },
                 label = { Text(stringResource(R.string.server_url)) },
+                placeholder = { Text(stringResource(R.string.server_url_hint)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
@@ -149,9 +150,9 @@ fun OnboardingScreen(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             )
 
-            TextButton(onClick = { showAdvanced = !showAdvanced }) {
+            TextButton(onClick = { showCloudflare = !showCloudflare }) {
                 Text(
-                    if (showAdvanced) {
+                    if (showCloudflare) {
                         stringResource(R.string.hide_cloudflare)
                     } else {
                         stringResource(R.string.cloudflare_access)
@@ -159,7 +160,7 @@ fun OnboardingScreen(
                 )
             }
 
-            if (showAdvanced) {
+            if (showCloudflare) {
                 OutlinedTextField(
                     value = draft.accessClientId,
                     onValueChange = { draft = draft.copy(accessClientId = it) },
@@ -185,17 +186,15 @@ fun OnboardingScreen(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 )
                 Text(
+                    stringResource(R.string.cloudflare_optional_help),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
                     stringResource(R.string.service_token_note),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (needsAccess && !accessReady) {
-                    Text(
-                        stringResource(R.string.access_required),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
             }
 
             Spacer(Modifier.height(4.dp))

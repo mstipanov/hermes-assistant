@@ -166,10 +166,7 @@ fun SettingsScreen(
             assistantNotSetResult
         }
     }
-    val needsAccess = draft.serverUrl.contains("sting.hr", ignoreCase = true)
-    val accessReady = !needsAccess ||
-        (draft.accessClientId.isNotBlank() && draft.accessClientSecret.isNotBlank())
-    val readyToSave = draft.serverUrl.isNotBlank() && accessReady &&
+    val readyToSave = draft.serverUrl.isNotBlank() &&
         (draft.apiToken.isNotBlank() || (draft.username.isNotBlank() && draft.password.isNotBlank()))
 
     BackHandler(enabled = page != SettingsPage.HOME) { page = SettingsPage.HOME }
@@ -211,6 +208,15 @@ fun SettingsScreen(
                 )
 
                 SettingsPage.CONNECTION -> {
+                    // Cloudflare Access is optional for every server: it is only needed when the
+                    // host is published through a Cloudflare Access application. Never inferred
+                    // from the hostname.
+                    var showCloudflare by remember {
+                        mutableStateOf(
+                            draft.accessClientId.isNotBlank() ||
+                                draft.accessClientSecret.isNotBlank(),
+                        )
+                    }
                     Text(
                         stringResource(R.string.connection_section),
                         style = MaterialTheme.typography.titleSmall,
@@ -220,6 +226,7 @@ fun SettingsScreen(
                         value = draft.serverUrl,
                         onValueChange = { draft = draft.copy(serverUrl = it) },
                         label = { Text(stringResource(R.string.server_url)) },
+                        placeholder = { Text(stringResource(R.string.server_url_hint)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
@@ -261,34 +268,50 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     )
-                    OutlinedTextField(
-                        value = draft.accessClientId,
-                        onValueChange = { draft = draft.copy(accessClientId = it) },
-                        label = { Text("Cloudflare " + stringResource(R.string.access_client_id)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = draft.accessClientSecret,
-                        onValueChange = { draft = draft.copy(accessClientSecret = it) },
-                        label = { Text("Cloudflare " + stringResource(R.string.access_client_secret)) },
-                        singleLine = true,
-                        visualTransformation = if (showSecret) {
-                            VisualTransformation.None
-                        } else {
-                            PasswordVisualTransformation()
-                        },
-                        trailingIcon = {
-                            IconButton(onClick = { showSecret = !showSecret }) {
-                                Icon(
-                                    if (showSecret) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                    contentDescription = null,
-                                )
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    )
+                    TextButton(onClick = { showCloudflare = !showCloudflare }) {
+                        Text(
+                            if (showCloudflare) {
+                                stringResource(R.string.hide_cloudflare)
+                            } else {
+                                stringResource(R.string.cloudflare_access)
+                            },
+                        )
+                    }
+                    if (showCloudflare) {
+                        OutlinedTextField(
+                            value = draft.accessClientId,
+                            onValueChange = { draft = draft.copy(accessClientId = it) },
+                            label = { Text("Cloudflare " + stringResource(R.string.access_client_id)) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = draft.accessClientSecret,
+                            onValueChange = { draft = draft.copy(accessClientSecret = it) },
+                            label = { Text("Cloudflare " + stringResource(R.string.access_client_secret)) },
+                            singleLine = true,
+                            visualTransformation = if (showSecret) {
+                                VisualTransformation.None
+                            } else {
+                                PasswordVisualTransformation()
+                            },
+                            trailingIcon = {
+                                IconButton(onClick = { showSecret = !showSecret }) {
+                                    Icon(
+                                        if (showSecret) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                        contentDescription = null,
+                                    )
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        )
+                        Text(
+                            stringResource(R.string.cloudflare_optional_help),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
 
                     Button(
                         onClick = { onSave(draft.copy(hasCompletedOnboarding = true)) },
@@ -994,7 +1017,7 @@ fun SettingsScreen(
                         val diagnostics = buildString {
                             appendLine("server=${draft.serverUrl}")
                             appendLine("api_token=${if (draft.apiToken.isNotBlank()) "set" else "missing"}")
-                            appendLine("access=${if (accessReady) "set" else "missing"}")
+                            appendLine("access=${if (draft.accessClientId.isNotBlank() && draft.accessClientSecret.isNotBlank()) "set" else "missing"}")
                             appendLine("link=${state.link}")
                             appendLine("account=${state.account}")
                             appendLine("error=${state.error ?: "-"}")
@@ -1080,14 +1103,18 @@ private fun SettingsHome(
         subtitle = stringResource(R.string.settings_assistant_desc),
         onClick = { onOpen(SettingsPage.ASSISTANT) },
     )
-    SettingsEntry(
-        icon = Icons.Filled.Refresh,
-        title = stringResource(R.string.updates),
-        subtitle = state.update.available?.let {
-            stringResource(R.string.update_available, it.versionName)
-        } ?: (BuildConfig.VERSION_NAME + " · " + stringResource(R.string.settings_updates_desc)),
-        onClick = { onOpen(SettingsPage.UPDATES) },
-    )
+    // Builds made with -PwithUpdater=false carry no update channel of their own, so the entry
+    // would only lead to a page that can never find an update.
+    if (BuildConfig.UPDATE_ENABLED) {
+        SettingsEntry(
+            icon = Icons.Filled.Refresh,
+            title = stringResource(R.string.updates),
+            subtitle = state.update.available?.let {
+                stringResource(R.string.update_available, it.versionName)
+            } ?: (BuildConfig.VERSION_NAME + " · " + stringResource(R.string.settings_updates_desc)),
+            onClick = { onOpen(SettingsPage.UPDATES) },
+        )
+    }
     SettingsEntry(
         icon = Icons.Filled.Build,
         title = stringResource(R.string.diagnostics),

@@ -9,11 +9,16 @@ import kotlinx.serialization.json.Json
 
 @Serializable
 data class AppSettings(
+    /**
+     * The user's own Hermes server, e.g. `https://hermes.example.com`. There is deliberately no
+     * default: the app ships without an owner server, and onboarding refuses to connect until one
+     * is typed in.
+     */
     val serverUrl: String = DEFAULT_SERVER,
     val accessClientId: String = "",
     val accessClientSecret: String = "",
     val apiToken: String = "",
-    val username: String = "marko",
+    val username: String = "",
     val password: String = "",
     val lastSessionId: String? = null,
     val ttsEnabled: Boolean = true,
@@ -42,7 +47,8 @@ data class AppSettings(
             (apiToken.isNotBlank() || (username.isNotBlank() && password.isNotBlank()))
 
     companion object {
-        const val DEFAULT_SERVER = "https://hermes.sting.hr"
+        /** Empty on purpose: the server belongs to whoever installs the app. */
+        const val DEFAULT_SERVER = ""
     }
 }
 

@@ -23,9 +23,11 @@ import java.net.URL
 import java.security.MessageDigest
 
 /**
- * Checks the public AndroidAppDistributor endpoint and installs the newer APK.
- * Stable builds use hermes-assistant.sting.hr, beta builds hermes-beta.sting.hr
- * (BuildConfig.UPDATE_BASE_URL), so a beta never crosses over to stable.
+ * Checks the public distributor endpoint and installs the newer APK.
+ * Stable builds use the stable channel, beta builds the beta channel — both from
+ * BuildConfig.UPDATE_BASE_URL, so a beta never crosses over to stable. A self-hoster points
+ * that constant at their own distributor, or builds with -PwithUpdater=false, in which case
+ * [BuildConfig.UPDATE_ENABLED] is false and nothing here ever runs.
  * The dashboard API token is deliberately not used here: the distributor's
  * /version and /apk paths are public.
  */
@@ -37,6 +39,7 @@ object Updater {
     private val SHA256 = Regex("[0-9a-fA-F]{64}")
 
     suspend fun check(context: Context, currentVersionCode: Int): UpdateInfo? = withContext(Dispatchers.IO) {
+        if (!BuildConfig.UPDATE_ENABLED) return@withContext null
         val connection = (URL("$versionUrl?t=${System.currentTimeMillis()}").openConnection()
             as HttpURLConnection).apply {
             connectTimeout = 15_000
