@@ -3,6 +3,13 @@
 Beta builds ship features before they reach the stable release. The app keeps the same package and
 is signed with the same key, so installing a beta replaces the stable build on your phone.
 
+## 0.55-beta19
+- **The composer stops eating the screen.** The "voice service is not running" notice is one compact line with a "Pokreni" button and an X to dismiss it, and the dead space above the keyboard is gone.
+- **A jump-to-latest button** appears above the composer when you scroll up and new messages arrive, with a badge counting them; tapping it goes straight to the newest message.
+- **The session sheet is tidier**: finished jobs collapse behind their own "Više", and the conversation list is gone from Settings (it lives in the sheet).
+- **A job thread is a "nit"** in Croatian, not a "dretva".
+- **The app can be self-hosted**: no owner defaults (empty server URL, optional Cloudflare Access), optional updater and FCM via `-PwithUpdater=false` / `-PwithFcm=false`, plus SELF-HOSTING.md and the `android-device` plugin vendored under `server/`.
+
 ## 0.55-beta18
 - **The session sheet is organised by what you actually do.** It opens with your last session and a "Više" toggle for the rest, then "Aktivni zadaci" (only jobs that are running or waiting for a decision, with a quiet hint when there are none), then "Povijest" with the finished jobs and older conversations.
 
