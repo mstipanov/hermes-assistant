@@ -85,11 +85,13 @@ changed and reports; the parent session reviews the diff and publishes.
 
 ## Device actions: two sides must match
 
-Every action exists twice — in `device/` here and in the Hermes server plugin
-`~/.hermes/plugins/android-device/tools.py` (schema + alias map). Adding or renaming one means
-editing both, and the server only picks it up after the **dashboard backend** restarts
-(`launchctl kickstart -k gui/$(id -u)/ai.hermes.dashboard`) — a stale schema rejects the action
-with "not one of [...]" while everything else keeps working.
+Every action exists twice — in `device/` here and in the server plugin
+[`server/android-device/tools.py`](server/android-device/tools.py) (schema + alias map). That file is
+the source of truth; the copy Hermes actually loads lives at `~/.hermes/plugins/android-device/`
+(install with `cp -R server/android-device ~/.hermes/plugins/android-device`). Adding or renaming an
+action means editing both sides, and the server only picks it up after the **dashboard backend**
+restarts (`launchctl kickstart -k gui/$(id -u)/ai.hermes.dashboard`) — a stale schema rejects the
+action with "not one of [...]" while everything else keeps working.
 
 ## Related skills (read before touching build/publish)
 
