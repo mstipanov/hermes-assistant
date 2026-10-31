@@ -52,17 +52,17 @@ for it based on the hostname.
 
 Device actions are **server-side tools**; the app just executes what the agent calls. The plugin is
 the server half of the same interface (its action names must match `device/DeviceActionCatalog.kt`)
-and is not bundled in this repository yet, so take it from the machine that hosts your agent and
-install it into your Hermes plugin directory (schema plus alias map, `plugin.yaml`):
+and ships in this repository at [`server/android-device/`](server/android-device/) — tool schema,
+handler and `plugin.yaml`, with a short README. Copy the directory into your Hermes plugin directory:
 
-```
-~/.hermes/plugins/android-device/
-    __init__.py
-    plugin.yaml
-    tools.py
+```bash
+mkdir -p ~/.hermes/plugins
+cp -R server/android-device ~/.hermes/plugins/android-device
 ```
 
-Then **restart the dashboard backend** so the tool schema is picked up:
+Then **restart the dashboard backend**. A plugin's tool schema is read once, when the backend starts,
+so installing or updating the plugin without a restart leaves every device action failing with
+`not one of [...]` while chat keeps working:
 
 ```bash
 launchctl kickstart -k gui/$(id -u)/ai.hermes.dashboard   # macOS hosted by launchd

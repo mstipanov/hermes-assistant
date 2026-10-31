@@ -1,0 +1,8 @@
+name: android-device
+version: 1.1.0
+description: "Control the paired Hermes Android app: launch apps, play music, media keys, call/dial contacts, SMS composer, alarms and URLs; send files from the Mac to the phone."
+author: "Marko Stipanov"
+kind: backend
+provides_tools:
+  - android_device
+  - send_file
