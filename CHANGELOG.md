@@ -1,5 +1,13 @@
 # Hermes Assistant
 
+## 0.56
+- **Job threads have their own screen.** Opening a job no longer replaces the conversation you were having: the main chat and the audio-only screen keep the home session, and a back arrow returns to it exactly as you left it.
+- **The session sheet follows how you work**: your last session with a "Više" toggle, then the jobs that are running or waiting for a decision, then the finished ones — also behind "Više". The conversation list left Settings.
+- **The composer stops eating the screen** — the voice-service notice is one compact, dismissible line — and a jump-to-latest button with an unread badge appears when you scroll back through history.
+- **Large job sessions open again**: a long transcript is resumed lazily instead of being refused, and a failed resume restores the previous conversation. Sessions a CLI run left open no longer read "radi" forever.
+- **A job thread is a "nit"** in Croatian, not a "dretva".
+- **Self-hosting is possible**: the app ships no server address and no owner defaults, the in-app updater and Firebase push are optional (`-PwithUpdater=false`, `-PwithFcm=false`), the `android-device` plugin is vendored under `server/`, and SELF-HOSTING.md lists what a third party's Hermes needs.
+
 ## 0.55
 - **Long jobs in their own sessions.** Work that outlives a turn runs in a separate session; the "Zadaci" group in the session switcher lists those jobs with a live status, and a job that parks on a decision shows "traži odluku".
 - **Notifications for job decisions.** The app raises a notification when a job needs an answer, and tapping it opens that job's session so you can reply there. Notifications also arrive as Firebase pushes (project hermes-assistant-hr), so they work with the app in the background.
