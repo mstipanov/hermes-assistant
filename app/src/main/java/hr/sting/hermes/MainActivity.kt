@@ -148,8 +148,6 @@ class MainActivity : ComponentActivity() {
                         onCheckUpdate = core::checkForUpdates,
                         onInstallUpdate = core::installUpdate,
                         onOpenActionPermissions = core::openActionPermissions,
-                        onNewSession = core::newChat,
-                        onSelectSession = core::selectSession,
                     )
 
                     mode == "chat" -> ChatScreen(

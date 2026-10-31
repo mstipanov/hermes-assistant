@@ -941,12 +941,15 @@ private fun DrawerContent(
     onSettings: () -> Unit,
 ) {
     // The sheet reads top to bottom: the conversation in use, the jobs that want the user, then
-    // everything settled. Older conversations stay folded behind "Više" so the sheet opens short.
+    // everything settled. Older conversations and finished jobs each fold behind their own "Više"
+    // so the sheet opens short; the two toggles are independent.
     var showOlder by rememberSaveable { mutableStateOf(false) }
+    var showFinished by rememberSaveable { mutableStateOf(false) }
     val lastSession = state.sessions.firstOrNull()
     val olderSessions = if (showOlder) state.sessions.drop(1) else emptyList()
     val activeJobs = state.jobs.filter { it.running || it.needsDecision }
     val finishedJobs = state.jobs.filterNot { it.running || it.needsDecision }
+    val shownFinishedJobs = if (showFinished) finishedJobs else emptyList()
     Column(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.padding(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1036,9 +1039,24 @@ private fun DrawerContent(
             }
             if (finishedJobs.isNotEmpty() || olderSessions.isNotEmpty()) {
                 item(key = "history-label") {
-                    DrawerSectionLabel(stringResource(R.string.history))
+                    DrawerSectionLabel(
+                        text = stringResource(R.string.history),
+                        // Nothing to unfold when every job is still active.
+                        trailing = if (finishedJobs.isNotEmpty()) {
+                            {
+                                DrawerLink(
+                                    text = stringResource(
+                                        if (showFinished) R.string.less else R.string.more,
+                                    ),
+                                    onClick = { showFinished = !showFinished },
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                    )
                 }
-                items(finishedJobs, key = { "history-job-" + it.key }) { job ->
+                items(shownFinishedJobs, key = { "history-job-" + it.key }) { job ->
                     JobGroupItem(
                         job = job,
                         current = job.threads.any { thread -> thread.id == state.currentStoredId },
