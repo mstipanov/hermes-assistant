@@ -127,6 +127,7 @@
     <string name="device_action_title">Akcija na telefonu</string>
     <string name="device_action_note">Hermes traži dopuštenje prije izvršavanja. Provjeri je li to ono što želiš.</string>
     <string name="clarify_title">Hermes treba odgovor</string>
+    <string name="clarify_answered">%1$d/%2$d odgovoreno</string>
     <string name="time_now">sada</string>
     <string name="telegram_label">Telegram</string>
     <plurals name="message_count">

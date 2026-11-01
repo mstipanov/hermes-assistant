@@ -5,25 +5,36 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.InsertDriveFile
@@ -33,9 +44,10 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -49,10 +61,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -625,66 +639,164 @@ fun DeviceActionCard(
     }
 }
 
+/**
+ * The clarify card: a fixed header, a scrollable middle and a pinned footer.
+ *
+ * It used to be one Column with neither a height limit nor scrolling, so a four-question prompt
+ * pushed the last question and both buttons below the dialog's edge and the user could not submit
+ * or dismiss it. The card is now capped at 90% of the window (minus the navigation bar and the
+ * keyboard, whichever is taller) and every question scrolls inside it, so the footer is always
+ * reachable — also while a free-text answer has the keyboard open.
+ */
 @Composable
 fun ClarifyDialog(prompt: ClarifyPrompt, onSubmit: (Map<String, String?>) -> Unit, onDismiss: () -> Unit) {
     var answers by remember(prompt.frameId) { mutableStateOf<Map<String, String?>>(emptyMap()) }
+    val scroll = rememberScrollState()
+    val answered = prompt.questions.count { !answers[it.qid].isNullOrBlank() }
     Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                // Navigation bar and keyboard (whichever is taller): the card shrinks with the
+                // keyboard instead of letting it cover the buttons.
+                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
         ) {
-            Column(modifier = Modifier.padding(18.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        Icons.Filled.Warning,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        stringResource(R.string.clarify_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                prompt.questions.forEach { question ->
-                    Text(question.question, style = MaterialTheme.typography.bodyMedium)
-                    if (question.choices.isNotEmpty()) {
-                        Column(modifier = Modifier.padding(top = 6.dp, bottom = 8.dp)) {
-                            question.choices.forEach { choice ->
-                                val selected = answers[question.qid] == choice
-                                FilterChip(
-                                    selected = selected,
-                                    onClick = {
-                                        answers = answers + (question.qid to if (selected) null else choice)
-                                    },
-                                    label = { Text(choice) },
-                                    modifier = Modifier.padding(end = 6.dp, bottom = 4.dp),
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = maxHeight * 0.9f),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    // 1. Fixed header.
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Filled.Warning,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            stringResource(R.string.clarify_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            stringResource(R.string.clarify_answered, answered, prompt.questions.size),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+
+                    // 2. Scrollable middle: `fill = false` keeps a short prompt compact, and the
+                    // weighted cap is what makes a long one scroll instead of overflow.
+                    Column(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .verticalScroll(scroll)
+                            .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 6.dp),
+                    ) {
+                        prompt.questions.forEachIndexed { index, question ->
+                            if (index > 0) Spacer(Modifier.height(14.dp))
+                            Text(question.question, style = MaterialTheme.typography.bodyMedium)
+                            if (question.choices.isNotEmpty()) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    question.choices.forEach { choice ->
+                                        val selected = answers[question.qid] == choice
+                                        ClarifyChoiceRow(
+                                            label = choice,
+                                            selected = selected,
+                                            onSelect = {
+                                                answers = answers +
+                                                    (question.qid to if (selected) null else choice)
+                                            },
+                                        )
+                                    }
+                                }
+                            } else {
+                                OutlinedTextField(
+                                    value = answers[question.qid].orEmpty(),
+                                    onValueChange = { answers = answers + (question.qid to it) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 6.dp),
+                                    minLines = 1,
+                                    maxLines = 4,
                                 )
                             }
                         }
-                    } else {
-                        OutlinedTextField(
-                            value = answers[question.qid].orEmpty(),
-                            onValueChange = { answers = answers + (question.qid to it) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 6.dp, bottom = 8.dp),
-                            minLines = 1,
-                            maxLines = 4,
-                        )
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+
+                    // 3. Pinned footer.
+                    Row(
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 10.dp),
+                    ) {
+                        TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+                        Spacer(Modifier.width(6.dp))
+                        Button(onClick = { onSubmit(answers) }) { Text(stringResource(R.string.send)) }
                     }
                 }
-                Row(
-                    horizontalArrangement = Arrangement.End,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
-                    Spacer(Modifier.width(6.dp))
-                    Button(onClick = { onSubmit(answers) }) { Text(stringResource(R.string.send)) }
-                }
             }
+        }
+    }
+}
+
+/**
+ * One choice of a clarify question as a full-width row: a long label wraps instead of being
+ * clipped horizontally, which a wrapping row of chips cannot promise on a narrow screen.
+ */
+@Composable
+private fun ClarifyChoiceRow(label: String, selected: Boolean, onSelect: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(12.dp)
+    Surface(
+        shape = shape,
+        color = if (selected) colors.primaryContainer else colors.surfaceVariant.copy(alpha = 0.45f),
+        border = BorderStroke(
+            1.dp,
+            if (selected) colors.primary else colors.outline.copy(alpha = 0.5f),
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                if (selected) Icons.Filled.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+                contentDescription = null,
+                tint = if (selected) colors.primary else colors.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (selected) colors.onPrimaryContainer else colors.onSurface,
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 }

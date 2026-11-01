@@ -126,6 +126,7 @@
     <string name="device_action_title">Device action</string>
     <string name="device_action_note">Hermes asks for permission before running this. Check that it is what you want.</string>
     <string name="clarify_title">Hermes needs an answer</string>
+    <string name="clarify_answered">%1$d/%2$d answered</string>
     <string name="time_now">now</string>
     <string name="telegram_label">Telegram</string>
     <plurals name="message_count">

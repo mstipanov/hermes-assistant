@@ -5,5 +5,11 @@
             android:name=".KwsDiagActivity"
             android:exported="true"
             android:label="KWS diagnostics" />
+
+        <!-- Preview host for the clarify card (four questions, three long choices each). -->
+        <activity
+            android:name=".ClarifyPreviewActivity"
+            android:exported="true"
+            android:label="Clarify preview" />
     </application>
 </manifest>
