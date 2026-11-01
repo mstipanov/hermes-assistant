@@ -3,6 +3,9 @@
 Beta builds ship features before they reach the stable release. The app keeps the same package and
 is signed with the same key, so installing a beta replaces the stable build on your phone.
 
+## 0.56-beta20
+- **The "Hermes needs an answer" card scrolls.** A prompt with several questions used to run past the bottom of the dialog with no way to scroll — the last question and both buttons were unreachable. The card now has a fixed header with an "N/M answered" counter, a scrollable middle, and a Cancel/Send bar that stays visible (keyboard included).
+
 ## 0.55-beta19
 - **The composer stops eating the screen.** The "voice service is not running" notice is one compact line with a "Pokreni" button and an X to dismiss it, and the dead space above the keyboard is gone.
 - **A jump-to-latest button** appears above the composer when you scroll up and new messages arrive, with a badge counting them; tapping it goes straight to the newest message.
