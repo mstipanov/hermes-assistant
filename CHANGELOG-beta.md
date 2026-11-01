@@ -3,6 +3,9 @@
 Beta builds ship features before they reach the stable release. The app keeps the same package and
 is signed with the same key, so installing a beta replaces the stable build on your phone.
 
+## 0.56-beta21
+- **Rename a conversation.** Long-press a conversation in the session sheet, pick "Preimenuj", and the new name is saved on the server and shown immediately in the list and in the chat header. Job threads ("⚙ Job · Thread") are deliberately not renameable — the app parses those names to group them.
+
 ## 0.56-beta20
 - **The "Hermes needs an answer" card scrolls.** A prompt with several questions used to run past the bottom of the dialog with no way to scroll — the last question and both buttons were unreachable. The card now has a fixed header with an "N/M answered" counter, a scrollable middle, and a Cancel/Send bar that stays visible (keyboard included).
 
