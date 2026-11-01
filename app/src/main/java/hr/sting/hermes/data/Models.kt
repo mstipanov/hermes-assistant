@@ -149,6 +149,16 @@ data class SessionRow(
     }
 }
 
+/**
+ * The row with [newTitle] applied and its job halves re-parsed the way [toSessionRow] does them:
+ * the `⚙ ` marker in the title, not the call site, decides whether a row groups under a job.
+ */
+fun SessionRow.withTitle(newTitle: String): SessionRow {
+    val title = newTitle.trim()
+    val parsed = parseJobThreadTitle(title)
+    return copy(title = title, jobName = parsed?.job, threadName = parsed?.thread)
+}
+
 /** What a job as a whole is doing, loudest thread first: a parked thread outranks a busy one. */
 enum class JobState { RUNNING, NEEDS_DECISION, IDLE }
 

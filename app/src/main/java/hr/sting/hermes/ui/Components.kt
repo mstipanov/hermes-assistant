@@ -8,6 +8,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,6 +48,8 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -801,63 +804,90 @@ private fun ClarifyChoiceRow(label: String, selected: Boolean, onSelect: () -> U
     }
 }
 
+/**
+ * One conversation row in the session sheet: tap opens it, a long press opens the row menu
+ * („Preimenuj").
+ *
+ * Only ordinary conversations get [onRename]. A job thread's title is `⚙ <job> · <thread>` and the
+ * app parses that back into the job and thread names (parseJobThreadTitle) to group the „Zadaci"
+ * list, so renaming one would break the grouping — those rows keep the plain tap and no menu.
+ */
 @Composable
 fun SessionRowItem(
     session: SessionRow,
     current: Boolean,
     onClick: () -> Unit,
+    onRename: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
-    Surface(
-        color = if (current) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else Color.Transparent,
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-    ) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-            Text(
-                session.title,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
-            )
-            if (session.preview.isNotBlank()) {
+    var menuOpen by remember { mutableStateOf(false) }
+    Box {
+        Surface(
+            color = if (current) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else Color.Transparent,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = if (onRename == null) null else ({ menuOpen = true }),
+                ),
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                 Text(
-                    session.preview,
+                    session.title,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (session.needsDecision) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
+                )
+                if (session.preview.isNotBlank()) {
+                    Text(
+                        session.preview,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (session.needsDecision) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+                val messages = pluralStringResource(
+                    R.plurals.message_count,
+                    session.messageCount,
+                    session.messageCount,
+                )
+                val telegram = if (session.source.equals("telegram", ignoreCase = true)) {
+                    " · " + stringResource(R.string.telegram_label)
+                } else {
+                    ""
+                }
+                val job = when {
+                    !session.isJob -> ""
+                    session.running -> " · " + stringResource(R.string.job_running)
+                    session.needsDecision -> " · " + stringResource(R.string.job_decision)
+                    else -> " · " + stringResource(R.string.job_done)
+                }
+                Text(
+                    relativeTime(context, session.startedAt.toLong()) + " · " + messages + telegram + job,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+        }
+        if (onRename != null) {
+            // Anchored to the row: the menu covers the row the finger is on, not the whole sheet.
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.rename)) },
+                    onClick = {
+                        menuOpen = false
+                        onRename()
                     },
                 )
             }
-            val messages = pluralStringResource(
-                R.plurals.message_count,
-                session.messageCount,
-                session.messageCount,
-            )
-            val telegram = if (session.source.equals("telegram", ignoreCase = true)) {
-                " · " + stringResource(R.string.telegram_label)
-            } else {
-                ""
-            }
-            val job = when {
-                !session.isJob -> ""
-                session.running -> " · " + stringResource(R.string.job_running)
-                session.needsDecision -> " · " + stringResource(R.string.job_decision)
-                else -> " · " + stringResource(R.string.job_done)
-            }
-            Text(
-                relativeTime(context, session.startedAt.toLong()) + " · " + messages + telegram + job,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 2.dp),
-            )
         }
     }
 }

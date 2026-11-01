@@ -54,6 +54,7 @@ import hr.sting.hermes.data.strOrNull
 import hr.sting.hermes.data.toClarifyQuestion
 import hr.sting.hermes.data.toChatMessage
 import hr.sting.hermes.data.toSessionRow
+import hr.sting.hermes.data.withTitle
 import hr.sting.hermes.device.ActionPolicy
 import hr.sting.hermes.device.DeviceActionCatalog
 import hr.sting.hermes.device.DeviceActions
@@ -974,6 +975,95 @@ class HermesController(private val app: Application) {
                 newChat()
             }
             loadSessions()
+        }
+    }
+
+    /**
+     * Rename a conversation, by its stored id — the durable id `session.delete` also takes, never a
+     * runtime id: a runtime id dies with the connection while the stored id is what the sheet lists.
+     *
+     * The gateway answers `{"pending": bool, "title": "<applied title>"}`. A queued title is still
+     * the title the user asked for, so it goes on screen at once (a session with no stored row yet
+     * queues it and applies it after the first turn). The row and, when this is the conversation on
+     * screen, the chat header change locally, so nothing waits for the next `session.list`. A
+     * refusal leaves the old title alone and surfaces like every other RPC error.
+     */
+    fun renameSession(storedId: String, newTitle: String) {
+        val title = newTitle.trim()
+        // The dialog already keeps Save off a blank or unchanged title; refuse here too so no
+        // caller can wipe a name by accident.
+        if (storedId.isBlank() || title.isEmpty()) return
+        val client = rpc
+        if (client == null) {
+            _ui.update { it.copy(error = app.getString(R.string.not_connected_check_settings)) }
+            return
+        }
+        scope.launch {
+            runCatching { renameOnGateway(client, storedId, title) }
+                .onSuccess { applied ->
+                    AppLog.add("rename $storedId -> $applied")
+                    applySessionTitle(storedId, applied)
+                }
+                .onFailure { error ->
+                    // runCatching swallows cancellation; a cancelled rename is not a failure to show.
+                    if (error is CancellationException) throw error
+                    AppLog.add("rename $storedId failed: ${humanError(error)}")
+                    _ui.update { it.copy(error = humanError(error)) }
+                }
+        }
+    }
+
+    /**
+     * Send `session.title` and return the title the gateway applied.
+     *
+     * The call carries the stored id the sheet shows — the id `session.delete` takes. The gateway's
+     * session-scoped handlers, though, resolve `session_id` against the LIVE runtime sessions
+     * (`_sess_nowait` in `session_registry`), and a stored id is a DB key, not a registry key: a
+     * conversation that is not open answers 4001 "session not found". On that refusal the app
+     * attaches the session the same way opening it does and retries with the runtime id the resume
+     * hands back; `lazy` + `omit_messages` keep the transcript on the server, so the extra round
+     * trip is one lookup. The runtime is left live — the gateway parks and reaps a detached one,
+     * and closing it could tear down a session another client (the Mac's terminal, the desktop app)
+     * is using.
+     */
+    private suspend fun renameOnGateway(client: HermesRpc, storedId: String, title: String): String {
+        val attempt = runCatching { client.call("session.title", titleParams(storedId, title)) }
+        val refusal = attempt.exceptionOrNull()
+        if (refusal == null) return attempt.getOrThrow().str("title").ifBlank { title }
+        if (refusal is CancellationException) throw refusal
+        if (!isSessionNotFound(refusal)) throw refusal
+        val resumed = client.call("session.resume", resumeParams(storedId, lazy = true, omit = true))
+        val runtimeId = resumed.str("session_id")
+        if (runtimeId.isBlank()) throw refusal
+        AppLog.add("rename: attached $storedId as $runtimeId")
+        return client.call("session.title", titleParams(runtimeId, title)).str("title").ifBlank { title }
+    }
+
+    private fun titleParams(sessionId: String, title: String): JsonObject =
+        jsonObject("session_id" to sessionId, "title" to title)
+
+    /**
+     * Put [title] on [storedId]'s row in the sheet, and on the chat header when that row is the
+     * conversation on screen. Job threads are not renamed from the app (their `⚙ <job> · <thread>`
+     * title is parsed back into the job grouping), so no grouping has to be rebuilt here — the
+     * marker is re-read anyway, so a title that gains one lands in the right bucket.
+     */
+    private fun applySessionTitle(storedId: String, title: String) {
+        val clean = title.trim()
+        if (clean.isEmpty()) return
+        _ui.update { current ->
+            val thread = current.thread
+            current.copy(
+                sessions = current.sessions.map { row ->
+                    if (row.id == storedId) row.withTitle(clean) else row
+                },
+                title = if (current.currentStoredId == storedId) clean else current.title,
+                thread = if (thread != null && thread.storedId == storedId) {
+                    thread.copy(title = clean)
+                } else {
+                    thread
+                },
+            )
         }
     }
 
@@ -2145,19 +2235,38 @@ class HermesController(private val app: Application) {
             }
             "session.info" -> {
                 val info = event.payload
+                val title = info.str("title")
+                // `session.info` is broadcast for every live session, so a rename typed in the
+                // sheet for one conversation arrives while another may be on screen. Only the
+                // session the event names may write its title into the header; a title that names
+                // someone else just refreshes that row in the list.
+                val from = event.sessionId
                 _ui.update { current ->
                     val thread = current.thread
+                    val onScreen = from == null ||
+                        from == (thread?.storedId ?: current.currentStoredId) ||
+                        from == (thread?.runtimeId ?: current.currentRuntimeId)
+                    val shownTitle = if (onScreen) title else ""
+                    val sessions = if (!onScreen && title.isNotBlank()) {
+                        current.sessions.map { row ->
+                            if (row.id == from) row.withTitle(title) else row
+                        }
+                    } else {
+                        current.sessions
+                    }
                     if (thread != null) {
                         current.copy(
+                            sessions = sessions,
                             thread = thread.copy(
-                                title = info.str("title").ifBlank { thread.title },
+                                title = shownTitle.ifBlank { thread.title },
                                 running = info.bool("running") || thread.running,
                             ),
                         )
                     } else {
                         current.copy(
+                            sessions = sessions,
                             model = info.str("model").ifBlank { current.model },
-                            title = info.str("title").ifBlank { current.title },
+                            title = shownTitle.ifBlank { current.title },
                             running = info.bool("running") || current.running,
                         )
                     }

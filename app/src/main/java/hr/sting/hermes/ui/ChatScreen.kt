@@ -59,6 +59,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -98,17 +99,22 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import hr.sting.hermes.data.ChatMessage
 import hr.sting.hermes.data.HermesUiState
 import hr.sting.hermes.data.LinkState
 import hr.sting.hermes.data.MessageRole
 import hr.sting.hermes.data.PendingAttachment
+import hr.sting.hermes.data.SessionRow
 import hr.sting.hermes.util.AssistantSettings
 import hr.sting.hermes.voice.VoiceDiagnostics
 import kotlinx.coroutines.launch
@@ -120,6 +126,7 @@ fun ChatScreen(
     onConnect: () -> Unit,
     onNewChat: () -> Unit,
     onSelectSession: (String) -> Unit,
+    onRenameSession: (String, String) -> Unit,
     onOpenThread: (String) -> Unit,
     onCreateJobThread: (String, String) -> Unit,
     onOpenSettings: () -> Unit,
@@ -243,6 +250,7 @@ fun ChatScreen(
                         scope.launch { drawerState.close() }
                         onSelectSession(id)
                     },
+                    onRenameSession = onRenameSession,
                     onOpenJob = { key ->
                         scope.launch { drawerState.close() }
                         openJob = key
@@ -1064,6 +1072,7 @@ private fun DrawerContent(
     state: HermesUiState,
     onNewChat: () -> Unit,
     onSelectSession: (String) -> Unit,
+    onRenameSession: (String, String) -> Unit,
     onOpenJob: (String) -> Unit,
     onSettings: () -> Unit,
 ) {
@@ -1072,6 +1081,8 @@ private fun DrawerContent(
     // so the sheet opens short; the two toggles are independent.
     var showOlder by rememberSaveable { mutableStateOf(false) }
     var showFinished by rememberSaveable { mutableStateOf(false) }
+    // The conversation the rename dialog is open for; null while it is closed.
+    var renaming by remember { mutableStateOf<SessionRow?>(null) }
     val lastSession = state.sessions.firstOrNull()
     val olderSessions = if (showOlder) state.sessions.drop(1) else emptyList()
     val activeJobs = state.jobs.filter { it.running || it.needsDecision }
@@ -1139,6 +1150,7 @@ private fun DrawerContent(
                         session = lastSession,
                         current = lastSession.id == state.currentStoredId,
                         onClick = { onSelectSession(lastSession.id) },
+                        onRename = { renaming = lastSession },
                     )
                 }
             }
@@ -1195,6 +1207,7 @@ private fun DrawerContent(
                         session = session,
                         current = session.id == state.currentStoredId,
                         onClick = { onSelectSession(session.id) },
+                        onRename = { renaming = session },
                     )
                 }
             }
@@ -1216,6 +1229,96 @@ private fun DrawerContent(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 18.dp, bottom = 14.dp),
         )
+
+        renaming?.let { session ->
+            RenameConversationDialog(
+                currentTitle = session.title,
+                onDismiss = { renaming = null },
+                onSave = { title ->
+                    renaming = null
+                    onRenameSession(session.id, title)
+                },
+            )
+        }
+    }
+}
+
+/**
+ * Rename one conversation: a single field, prefilled with the current title and fully selected so
+ * the first keystroke replaces it. Save stays off while the text is blank or unchanged.
+ */
+@Composable
+private fun RenameConversationDialog(
+    currentTitle: String,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+) {
+    // The selection is part of the initial value: the field opens with the whole title marked, so
+    // typing starts a new name instead of appending to the old one.
+    var text by remember {
+        mutableStateOf(
+            TextFieldValue(currentTitle, selection = TextRange(0, currentTitle.length)),
+        )
+    }
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) {
+        focus.requestFocus()
+        // The dialog window is created after the first composition; asking for the keyboard once
+        // the field holds focus is what actually raises the IME on every Android version.
+        keyboard?.show()
+    }
+    val trimmed = text.text.trim()
+    val canSave = trimmed.isNotEmpty() && trimmed != currentTitle.trim()
+    val save = { if (canSave) onSave(trimmed) }
+    Dialog(
+        onDismissRequest = onDismiss,
+        // The keyboard must not cover the buttons: draw behind the system bars and pad by the IME
+        // inset, the documented pairing for a dialog with a text field.
+        properties = DialogProperties(decorFitsSystemWindows = false),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(
+                modifier = Modifier
+                    .imePadding()
+                    .padding(18.dp),
+            ) {
+                Text(
+                    stringResource(R.string.rename_conversation_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.rename_conversation_label)) },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { save() }),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp)
+                        .focusRequester(focus),
+                )
+                Row(
+                    horizontalArrangement = Arrangement.End,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp),
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text(stringResource(R.string.cancel))
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Button(onClick = save, enabled = canSave) {
+                        Text(stringResource(R.string.save))
+                    }
+                }
+            }
+        }
     }
 }
 

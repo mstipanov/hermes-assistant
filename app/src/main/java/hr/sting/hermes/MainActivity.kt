@@ -155,6 +155,7 @@ class MainActivity : ComponentActivity() {
                         onConnect = core::connect,
                         onNewChat = core::newChat,
                         onSelectSession = core::selectSession,
+                        onRenameSession = core::renameSession,
                         onOpenThread = core::openThread,
                         onCreateJobThread = core::createJobThread,
                         onOpenSettings = core::openSettings,

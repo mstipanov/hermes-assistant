@@ -54,6 +54,9 @@
     <string name="no_active_jobs">no active jobs</string>
     <string name="more">More</string>
     <string name="less">Less</string>
+    <string name="rename">Rename</string>
+    <string name="rename_conversation_title">Rename conversation</string>
+    <string name="rename_conversation_label">New title</string>
     <plurals name="job_thread_count">
         <item quantity="one">%1$d thread</item>
         <item quantity="other">%1$d threads</item>
