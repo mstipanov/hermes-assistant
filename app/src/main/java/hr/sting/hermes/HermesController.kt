@@ -975,14 +975,16 @@ class HermesController(private val app: Application) {
             _ui.update { current ->
                 val open = current.thread ?: return@update current
                 if (open.storedId != thread.storedId) return@update current
-                current.copy(thread = open.copy(loadingOlder = true))
+                // A retry puts the row back into its loading state; a second failure sets the
+                // honest line again when the page comes back empty-handed.
+                current.copy(thread = open.copy(loadingOlder = true, historyFailed = false))
             }
             scope.launch { loadOlderHistory(thread.storedId, intoThread = true, offset = thread.historyLoaded) }
             return
         }
         if (state.homeLoadingOlder || !state.homeHasMore) return
         val storedId = state.currentStoredId ?: return
-        _ui.update { it.copy(homeLoadingOlder = true) }
+        _ui.update { it.copy(homeLoadingOlder = true, homeHistoryFailed = false) }
         scope.launch { loadOlderHistory(storedId, intoThread = false, offset = state.homeHistoryLoaded) }
     }
 

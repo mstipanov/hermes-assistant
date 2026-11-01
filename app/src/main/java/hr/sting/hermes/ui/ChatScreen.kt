@@ -532,21 +532,35 @@ internal fun MessageList(
     val lastLength = messages.lastOrNull()?.text?.length ?: 0
     val sessionKey = conversationKey
     // One row above the transcript: the page above it to load, or the honest line when the stored
-    // history could not be read. It is part of the list, so index maths must account for it.
-    val headerItems = if (hasMore || historyFailed) 1 else 0
+    // history could not be read. It stays in the list while a page is loading and after a failure —
+    // it is the affordance, not a load trigger that flashes past — so it must never be removed
+    // mid-request. It is part of the list, so index maths accounts for it.
+    val showHistoryRow = hasMore || loadingOlder || historyFailed
+    val headerItems = if (showHistoryRow) 1 else 0
     // The message the viewport rested on when an older page was asked for. Once the page lands the
     // list is scrolled back onto it: reading history never jumps to the top.
     var anchorId by remember { mutableStateOf<String?>(null) }
     var anchorOffset by remember { mutableStateOf(0) }
     var anchorSize by remember { mutableStateOf(0) }
-    val atTop by remember(listState) {
+    // True when the row itself was the thing being looked at: the viewport is then pinned to the row
+    // instead of to a message, so "Učitaj starije" stays put and the older page slides in under it.
+    var anchorRow by remember { mutableStateOf(false) }
+    // The row is the first item of the list, so it being on screen means the viewport is at the top
+    // of what is loaded — "within about one viewport of the top" in practice. Triggering there,
+    // while the row is visible, is what keeps it usable: prefetching a fixed number of items earlier
+    // only pushes the row one page further away on every load, so it is a row the user can never
+    // reach, and it flashes past exactly like before.
+    val atLoadedTop by remember(listState) {
         derivedStateOf {
-            listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+            listState.layoutInfo.visibleItemsInfo.firstOrNull()?.index == 0
         }
     }
     val requestOlder: () -> Unit = {
         if (hasMore && !loadingOlder) {
-            anchorId = messages.getOrNull(listState.firstVisibleItemIndex)?.id
+            // The row is item 0 of the list, the messages follow it: an index off the lazy list has
+            // to drop that one row before it addresses a message.
+            anchorRow = headerItems == 1 && listState.firstVisibleItemIndex == 0
+            anchorId = messages.getOrNull(listState.firstVisibleItemIndex - headerItems)?.id
             anchorOffset = listState.firstVisibleItemScrollOffset
             anchorSize = messages.size
             onLoadOlder()
@@ -592,22 +606,40 @@ internal fun MessageList(
     LaunchedEffect(pinned) {
         if (pinned) unread = 0
     }
-    // The page above the anchor landed: put the viewport back on the message it was reading.
-    LaunchedEffect(messages.size, loadingOlder, anchorId) {
-        val anchor = anchorId ?: return@LaunchedEffect
+    // The page above the anchor landed: put the viewport back on what was being read. When that was
+    // the row itself the row is pinned instead, so the affordance stays put and the older page
+    // appears under it.
+    LaunchedEffect(messages.size, loadingOlder, anchorId, anchorRow) {
+        if (anchorId == null && !anchorRow) return@LaunchedEffect
         if (messages.size != anchorSize) {
-            val index = messages.indexOfFirst { it.id == anchor }
-            if (index >= 0) listState.scrollToItem(index + headerItems, anchorOffset)
+            if (anchorRow && headerItems == 1) {
+                listState.scrollToItem(0, anchorOffset)
+            } else {
+                val index = messages.indexOfFirst { it.id == anchorId }
+                if (index >= 0) listState.scrollToItem(index + headerItems, anchorOffset)
+            }
             anchorId = null
+            anchorRow = false
         } else if (!loadingOlder) {
             // The page added nothing the chat can render; drop the anchor so a later turn cannot
             // drag the viewport back to where it was.
             anchorId = null
+            anchorRow = false
         }
     }
-    // Reaching the very top of the loaded transcript asks for the page above it.
-    LaunchedEffect(atTop, hasMore, loadingOlder) {
-        if (atTop && hasMore && !loadingOlder) requestOlder()
+    // One auto-load per scroll gesture: resting on the row must not chain-load the whole transcript,
+    // while a fresh scroll up to the row arms exactly one page. The row itself stays the manual way
+    // through once that gesture's page is in — it is the affordance, not the trigger.
+    var autoLoadArmed by remember { mutableStateOf(false) }
+    LaunchedEffect(listState.isScrollInProgress, atLoadedTop, hasMore, loadingOlder, historyFailed) {
+        if (listState.isScrollInProgress) {
+            autoLoadArmed = true
+            return@LaunchedEffect
+        }
+        if (autoLoadArmed && atLoadedTop && hasMore && !loadingOlder && !historyFailed) {
+            autoLoadArmed = false
+            requestOlder()
+        }
     }
     Box(modifier = Modifier.fillMaxSize()) {
         PullToRefreshBox(
@@ -673,13 +705,13 @@ private fun HistoryHeaderRow(failed: Boolean, loading: Boolean, onLoad: () -> Un
             Text(
                 text = stringResource(
                     when {
-                        failed -> R.string.history_load_failed
                         loading -> R.string.loading_older
+                        failed -> R.string.history_load_failed
                         else -> R.string.load_older
                     },
                 ),
                 style = MaterialTheme.typography.labelSmall,
-                color = if (failed) {
+                color = if (failed && !loading) {
                     MaterialTheme.colorScheme.error
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant

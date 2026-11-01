@@ -11,5 +11,11 @@
             android:name=".ClarifyPreviewActivity"
             android:exported="true"
             android:label="Clarify preview" />
+
+        <!-- Preview host for the transcript's history row (load older / loading / failed). -->
+        <activity
+            android:name=".HistoryPreviewActivity"
+            android:exported="true"
+            android:label="History row preview" />
     </application>
 </manifest>
