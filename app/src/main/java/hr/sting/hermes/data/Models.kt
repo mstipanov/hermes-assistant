@@ -1,10 +1,14 @@
 package hr.sting.hermes.data
 
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import java.util.UUID
+import kotlin.math.abs
 
 enum class MessageRole { USER, ASSISTANT, TOOL, SYSTEM, FILE }
 
@@ -277,8 +281,18 @@ data class ThreadState(
     val running: Boolean = false,
     /** The thread's own composer text, never the home chat's. */
     val draft: String = "",
-    /** True while the lazy resume is in flight. */
+    /** True while the lazy resume (and its REST hydration) is in flight. */
     val loading: Boolean = false,
+    /** How many messages of the stored transcript this view has fetched, newest page included. */
+    val historyLoaded: Int = 0,
+    /** True while the REST transcript has older messages this view has not fetched yet. */
+    val hasMore: Boolean = false,
+    /** True while the previous page is being fetched. */
+    val loadingOlder: Boolean = false,
+    /** True while a pull-to-refresh re-read of the newest page is in flight. */
+    val refreshing: Boolean = false,
+    /** The transcript could not be read: the screen says so instead of looking empty. */
+    val historyFailed: Boolean = false,
 )
 
 data class UpdateUiState(
@@ -313,6 +327,16 @@ data class HermesUiState(
     val model: String = "",
     /** The home conversation: the main chat and the orb render this and never a thread's transcript. */
     val homeMessages: List<ChatMessage> = emptyList(),
+    /** How many messages of the home transcript were fetched over REST (0: the resume had them all). */
+    val homeHistoryLoaded: Int = 0,
+    /** True while the home transcript has older messages the app has not fetched yet. */
+    val homeHasMore: Boolean = false,
+    /** True while the previous home transcript page is being fetched. */
+    val homeLoadingOlder: Boolean = false,
+    /** True while a pull-to-refresh re-read of the home transcript is in flight. */
+    val homeRefreshing: Boolean = false,
+    /** The home transcript could not be read over REST: the chat says so instead of looking empty. */
+    val homeHistoryFailed: Boolean = false,
     /** The home chat's composer text; a thread has its own draft in [ThreadState.draft]. */
     val input: String = "",
     val running: Boolean = false,
@@ -347,6 +371,15 @@ data class HermesUiState(
 
     /** True while the conversation on screen — home or the open thread — has a turn running. */
     val visibleRunning: Boolean get() = thread?.running ?: running
+
+    /** Older transcript messages of the conversation on screen that are not fetched yet. */
+    val visibleHasMore: Boolean get() = thread?.hasMore ?: homeHasMore
+
+    /** True while the previous page of the conversation on screen is being fetched. */
+    val visibleLoadingOlder: Boolean get() = thread?.loadingOlder ?: homeLoadingOlder
+
+    /** The transcript of the conversation on screen could not be read over REST. */
+    val visibleHistoryFailed: Boolean get() = thread?.historyFailed ?: homeHistoryFailed
 }
 
 /** [nowSeconds] is the clock the [SessionRow.running] decision is taken with — one read per list refresh. */
@@ -449,5 +482,113 @@ fun JsonObject.toChatMessage(): ChatMessage? {
         rowId = rowId,
         internal = internal,
     )
+}
+
+/** A string field that can never throw: the REST transcript mixes scalar and object payloads. */
+private fun JsonObject.safeStr(key: String): String? =
+    (this[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+
+/**
+ * The text of a stored `content` payload: a plain string, or the text parts of a content list
+ * (`{"type":"text","text":…}`; an image part reads `[image]`). A tool result stored as an object
+ * keeps its JSON rather than rendering as an empty row.
+ */
+private fun contentText(content: JsonElement?): String = when (content) {
+    is JsonPrimitive -> content.contentOrNull.orEmpty()
+    is JsonArray -> content.mapNotNull { part ->
+        when (part) {
+            is JsonPrimitive -> part.contentOrNull
+            is JsonObject -> if (part.safeStr("type") == "image_url") "[image]" else part.safeStr("text")
+            else -> null
+        }
+    }.filter { it.isNotBlank() }.joinToString("\n")
+    is JsonObject -> content.toString()
+    else -> ""
+}
+
+/**
+ * A message of the stored transcript, read over REST (`GET /api/sessions/{id}/messages`).
+ *
+ * The REST projection ships the payload under `content` (a string or a list of content parts) where
+ * `session.resume` ships `text`, and `display_content` is its display-only projection (a compaction
+ * summary, a steered turn's own words) — that one wins over both, exactly as the dashboard renders
+ * it. [ChatMessage.id] is derived from the stored row id, so a page fetched twice can be merged
+ * without a duplicate list key, and [ChatMessage.rowId] carries the raw id for [mergeHistory].
+ */
+fun JsonObject.toHistoryMessage(): ChatMessage? {
+    if (safeStr("display_kind") == "hidden") return null
+    val role = when (safeStr("role")) {
+        "user" -> MessageRole.USER
+        "assistant" -> MessageRole.ASSISTANT
+        "tool" -> MessageRole.TOOL
+        else -> MessageRole.SYSTEM
+    }
+    val rowId = this["id"]?.let { runCatching { it.jsonPrimitive.longOrNull }.getOrNull() }
+        ?: this["row_id"]?.let { runCatching { it.jsonPrimitive.longOrNull }.getOrNull() }
+    val rawText = safeStr("display_content")
+        ?: safeStr("text")
+        ?: contentText(this["content"])
+    val stamp = double("timestamp")
+    val timestamp = if (stamp > 0) (stamp * 1000.0).toLong() else System.currentTimeMillis()
+    val id = if (rowId != null) "stored-$rowId" else UUID.randomUUID().toString()
+    if (role == MessageRole.TOOL) {
+        return ChatMessage(
+            id = id,
+            role = MessageRole.TOOL,
+            toolName = safeStr("tool_name"),
+            toolResult = rawText.takeIf { it.isNotBlank() },
+            toolDone = true,
+            timestamp = timestamp,
+            rowId = rowId,
+        )
+    }
+    // The stored transcript carries the same gateway-internal turns the live stream does.
+    val internal = role == MessageRole.USER && isInternalEvent(rawText)
+    val text = if (internal) withoutInternalFooter(rawText) else rawText
+    val reasoning = safeStr("reasoning") ?: safeStr("reasoning_content") ?: ""
+    if (role == MessageRole.SYSTEM && text.isBlank()) return null
+    if (text.isBlank() && reasoning.isBlank()) return null
+    return ChatMessage(
+        id = id,
+        role = role,
+        text = text,
+        reasoning = reasoning,
+        timestamp = timestamp,
+        rowId = rowId,
+        internal = internal,
+    )
+}
+
+/** How far apart a streamed message and its stored row can be stamped by the round-trip. */
+private const val STREAM_TWIN_WINDOW_MS = 120_000L
+
+/**
+ * [page] merged into [existing] without duplicates, oldest message first.
+ *
+ * A page is fetched while a turn may be streaming, and a pull-to-refresh asks for the same rows
+ * again: a message whose stored row is already on screen is dropped, and so is one whose role and
+ * text match a message the live stream added (its twin has no row id yet). Ordering by stamp keeps
+ * the transcript chronological when an older page lands above newer live messages.
+ */
+fun mergeHistory(existing: List<ChatMessage>, page: List<ChatMessage>): List<ChatMessage> {
+    if (page.isEmpty()) return existing
+    if (existing.isEmpty()) return page
+    val rowIds = existing.mapNotNullTo(HashSet()) { it.rowId }
+    val streamed = existing.filter { it.rowId == null }
+    val merged = existing.toMutableList()
+    for (message in page) {
+        val rowId = message.rowId
+        if (rowId != null) {
+            if (!rowIds.add(rowId)) continue
+        }
+        val twin = streamed.firstOrNull {
+            it.role == message.role &&
+                it.text.trim() == message.text.trim() &&
+                abs(it.timestamp - message.timestamp) <= STREAM_TWIN_WINDOW_MS
+        }
+        if (twin != null) continue
+        merged += message
+    }
+    return merged.sortedWith(compareBy({ it.timestamp }, { it.rowId ?: Long.MAX_VALUE }))
 }
 

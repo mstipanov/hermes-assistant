@@ -166,6 +166,28 @@ class HermesRest(context: Context, val settings: AppSettings) {
         }
     }
 
+    /**
+     * One page of a session's stored transcript — the REST side of the gateway, which is the only
+     * way to read history after a lazy (`defer_history`) resume left the reply without messages.
+     *
+     * [offset] counts back from the newest message when [latest] is true, so `offset = 50` asks for
+     * the page just above the first one. The server caps `limit` at 500.
+     */
+    suspend fun sessionMessages(
+        sessionId: String,
+        limit: Int,
+        offset: Int = 0,
+        latest: Boolean = true,
+    ): JsonObject = withContext(Dispatchers.IO) {
+        val id = URLEncoder.encode(sessionId.trim(), "UTF-8")
+        val order = if (latest) "latest" else "oldest"
+        getJson(
+            "/api/sessions/$id/messages" +
+                "?limit=${limit.coerceIn(1, 500)}&offset=${offset.coerceAtLeast(0)}" +
+                "&order=$order&inline_images=false",
+        )
+    }
+
     suspend fun transcribe(wav: ByteArray): String = withContext(Dispatchers.IO) {
         val dataUrl = "data:audio/wav;base64," + Base64.encodeToString(wav, Base64.NO_WRAP)
         val result = postJson(

@@ -69,7 +69,9 @@
     <string name="thread_empty">Ova nit još nema poruka.</string>
     <string name="thread_not_loaded">Nit se još učitava. Pokušaj ponovno za koji trenutak.</string>
     <string name="thread_voice_home_only">Glasovni unos pripada glavnom razgovoru — nit zadatka je samo tekst.</string>
-    <string name="older_messages_not_loaded">Starije poruke nisu učitane u ovom prikazu.</string>
+    <string name="load_older">Učitaj starije</string>
+    <string name="loading_older">Učitavam starije…</string>
+    <string name="history_load_failed">Povijest se nije učitala — povuci za ponovni pokušaj</string>
     <string name="create">Stvori</string>
     <string name="start">Pokreni</string>
     <string name="set_up">Postavi</string>

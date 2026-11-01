@@ -68,6 +68,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -147,6 +148,8 @@ fun ChatScreen(
     onRemoveAttachment: (String) -> Unit = {},
     onRemoveQueued: (Int) -> Unit = {},
     onFileRetry: (String) -> Unit = {},
+    onLoadOlder: () -> Unit = {},
+    onRefreshHistory: () -> Unit = {},
 ) {
     BackHandler(enabled = onBackToVoice != null) { onBackToVoice?.invoke() }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -367,14 +370,26 @@ fun ChatScreen(
 
                 Box(modifier = Modifier.weight(1f)) {
                     // The main chat renders the HOME conversation only: a job thread has its own
-                    // screen (ThreadChatScreen) and never appears here.
+                    // screen (ThreadChatScreen) and never appears here. A lazily resumed home
+                    // conversation starts with its newest REST page and reads back as the user
+                    // scrolls up, so an empty list here is a conversation that really has none.
                     if (state.homeMessages.isEmpty()) {
                         EmptyState(onSuggestion = { text ->
                             onInput(text)
                             onSend()
                         })
                     } else {
-                        MessageList(state.homeMessages, onFileRetry)
+                        MessageList(
+                            messages = state.homeMessages,
+                            onFileRetry = onFileRetry,
+                            conversationKey = state.currentStoredId.orEmpty(),
+                            hasMore = state.homeHasMore,
+                            loadingOlder = state.homeLoadingOlder,
+                            historyFailed = state.homeHistoryFailed,
+                            refreshing = state.homeRefreshing,
+                            onLoadOlder = onLoadOlder,
+                            onRefresh = onRefreshHistory,
+                        )
                     }
                 }
 
@@ -478,8 +493,29 @@ fun ChatScreen(
     }
 }
 
+/**
+ * The transcript of the conversation on screen.
+ *
+ * [hasMore] / [historyFailed] describe the stored part of the transcript: a lazily resumed
+ * conversation shows its newest page and fetches the rest over REST as the user reads up, so the
+ * list carries one quiet row above the messages — "load older", or the honest line when the stored
+ * history could not be read. [conversationKey] is the session the messages belong to: a prepended
+ * page changes the first message, so "this is a different conversation" cannot be read off the
+ * transcript itself.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun MessageList(messages: List<ChatMessage>, onFileRetry: (String) -> Unit) {
+internal fun MessageList(
+    messages: List<ChatMessage>,
+    onFileRetry: (String) -> Unit,
+    conversationKey: String = "",
+    hasMore: Boolean = false,
+    loadingOlder: Boolean = false,
+    historyFailed: Boolean = false,
+    refreshing: Boolean = false,
+    onLoadOlder: () -> Unit = {},
+    onRefresh: () -> Unit = {},
+) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     // Pinned means the newest message is on screen: only then does growing content follow the
@@ -489,29 +525,55 @@ internal fun MessageList(messages: List<ChatMessage>, onFileRetry: (String) -> U
     }
     // What arrived while the user was reading history: counted instead of yanked into view.
     var unread by remember { mutableStateOf(0) }
-    // How many messages are already accounted for, and in which conversation. The conversation is
+    // The newest message already accounted for, and in which conversation. The conversation is
     // null until the first pass, which is what lands an opened conversation on its newest message.
-    var accounted by remember { mutableStateOf(0) }
+    var accountedKey by remember { mutableStateOf<String?>(null) }
     var accountedSession by remember { mutableStateOf<String?>(null) }
     val lastLength = messages.lastOrNull()?.text?.length ?: 0
-    // The first message id changes only when the shown session changes, so this is the first
-    // load of a session: jump to the newest message once instead of animating the whole history.
-    val sessionKey = messages.firstOrNull()?.id.orEmpty()
-    LaunchedEffect(sessionKey, messages.size) {
+    val sessionKey = conversationKey
+    // One row above the transcript: the page above it to load, or the honest line when the stored
+    // history could not be read. It is part of the list, so index maths must account for it.
+    val headerItems = if (hasMore || historyFailed) 1 else 0
+    // The message the viewport rested on when an older page was asked for. Once the page lands the
+    // list is scrolled back onto it: reading history never jumps to the top.
+    var anchorId by remember { mutableStateOf<String?>(null) }
+    var anchorOffset by remember { mutableStateOf(0) }
+    var anchorSize by remember { mutableStateOf(0) }
+    val atTop by remember(listState) {
+        derivedStateOf {
+            listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+        }
+    }
+    val requestOlder: () -> Unit = {
+        if (hasMore && !loadingOlder) {
+            anchorId = messages.getOrNull(listState.firstVisibleItemIndex)?.id
+            anchorOffset = listState.firstVisibleItemScrollOffset
+            anchorSize = messages.size
+            onLoadOlder()
+        }
+    }
+    LaunchedEffect(sessionKey, messages.size, messages.lastOrNull()?.id) {
         if (accountedSession != sessionKey) {
             // A different conversation starts at its newest message with a clean badge.
             accountedSession = sessionKey
-            accounted = messages.size
+            accountedKey = messages.lastOrNull()?.id
             unread = 0
             if (messages.isNotEmpty()) listState.scrollToItem(messages.lastIndex)
             return@LaunchedEffect
         }
-        if (messages.size <= accounted) {
-            accounted = messages.size
+        val last = messages.lastOrNull()?.id
+        val known = accountedKey
+        if (last == null || last == known) {
+            accountedKey = last
             return@LaunchedEffect
         }
-        val added = messages.subList(accounted, messages.size)
-        accounted = messages.size
+        // Only what was appended after the accounted message counts; a page prepended above the
+        // viewport leaves the tail where it was and must not read as an arrival.
+        val knownIndex = if (known == null) -1 else messages.indexOfFirst { it.id == known }
+        accountedKey = last
+        if (knownIndex < 0) return@LaunchedEffect
+        val added = messages.subList(knownIndex + 1, messages.size)
+        if (added.isEmpty()) return@LaunchedEffect
         if (pinned) {
             listState.scrollToItem(messages.lastIndex)
         } else {
@@ -530,17 +592,49 @@ internal fun MessageList(messages: List<ChatMessage>, onFileRetry: (String) -> U
     LaunchedEffect(pinned) {
         if (pinned) unread = 0
     }
+    // The page above the anchor landed: put the viewport back on the message it was reading.
+    LaunchedEffect(messages.size, loadingOlder, anchorId) {
+        val anchor = anchorId ?: return@LaunchedEffect
+        if (messages.size != anchorSize) {
+            val index = messages.indexOfFirst { it.id == anchor }
+            if (index >= 0) listState.scrollToItem(index + headerItems, anchorOffset)
+            anchorId = null
+        } else if (!loadingOlder) {
+            // The page added nothing the chat can render; drop the anchor so a later turn cannot
+            // drag the viewport back to where it was.
+            anchorId = null
+        }
+    }
+    // Reaching the very top of the loaded transcript asks for the page above it.
+    LaunchedEffect(atTop, hasMore, loadingOlder) {
+        if (atTop && hasMore && !loadingOlder) requestOlder()
+    }
     Box(modifier = Modifier.fillMaxSize()) {
-        LazyColumn(
-            state = listState,
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = onRefresh,
             modifier = Modifier.fillMaxSize(),
-            // Bottom padding stays small: the composer already carries its own margin, and every
-            // pixel here is dead space between the last message and the input row.
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            items(messages, key = { it.id }) { message ->
-                MessageBubble(message, onFileRetry)
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                // Bottom padding stays small: the composer already carries its own margin, and every
+                // pixel here is dead space between the last message and the input row.
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (headerItems == 1) {
+                    item(key = "history-header") {
+                        HistoryHeaderRow(
+                            failed = historyFailed,
+                            loading = loadingOlder,
+                            onLoad = requestOlder,
+                        )
+                    }
+                }
+                items(messages, key = { it.id }) { message ->
+                    MessageBubble(message, onFileRetry)
+                }
             }
         }
         if (unread > 0 && !pinned) {
@@ -548,11 +642,49 @@ internal fun MessageList(messages: List<ChatMessage>, onFileRetry: (String) -> U
                 unread = unread,
                 onClick = {
                     unread = 0
-                    scope.launch { listState.scrollToItem(messages.lastIndex) }
+                    scope.launch { listState.scrollToItem(messages.lastIndex + headerItems) }
                 },
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = 14.dp, bottom = 8.dp),
+            )
+        }
+    }
+}
+
+/**
+ * The row above the loaded transcript: "load older" while the stored history has more, or the
+ * honest line when the REST page did not load — tapping it (or pulling the list down) asks again.
+ */
+@Composable
+private fun HistoryHeaderRow(failed: Boolean, loading: Boolean, onLoad: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (loading) {
+            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 1.5.dp)
+            Spacer(Modifier.width(8.dp))
+        }
+        TextButton(onClick = onLoad, enabled = !loading) {
+            Text(
+                text = stringResource(
+                    when {
+                        failed -> R.string.history_load_failed
+                        loading -> R.string.loading_older
+                        else -> R.string.load_older
+                    },
+                ),
+                style = MaterialTheme.typography.labelSmall,
+                color = if (failed) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                textAlign = TextAlign.Center,
             )
         }
     }

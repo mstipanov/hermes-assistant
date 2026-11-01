@@ -132,6 +132,8 @@ class MainActivity : ComponentActivity() {
                         onClearMessage = core::clearError,
                         onRemoveQueued = core::removeQueued,
                         onFileRetry = core::retryFile,
+                        onLoadOlder = core::loadOlderMessages,
+                        onRefreshHistory = core::refreshTranscript,
                     )
 
                     state.showSettings -> SettingsScreen(
@@ -175,6 +177,8 @@ class MainActivity : ComponentActivity() {
                         onRemoveAttachment = core::removeAttachment,
                         onRemoveQueued = core::removeQueued,
                         onFileRetry = core::retryFile,
+                        onLoadOlder = core::loadOlderMessages,
+                        onRefreshHistory = core::refreshTranscript,
                         onBackToVoice = {
                             core.stopVoice()
                             mode = "voice"

@@ -21,6 +21,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -66,6 +67,8 @@ fun ThreadChatScreen(
     onClearMessage: () -> Unit,
     onRemoveQueued: (Int) -> Unit = {},
     onFileRetry: (String) -> Unit = {},
+    onLoadOlder: () -> Unit = {},
+    onRefreshHistory: () -> Unit = {},
 ) {
     // The system back button leaves the thread, never the app.
     BackHandler(onBack = onBack)
@@ -156,11 +159,28 @@ fun ThreadChatScreen(
                         text = stringResource(R.string.thread_loading),
                         busy = true,
                     )
+                    // The stored transcript exists but could not be read: say so and offer the one
+                    // gesture that tries again, instead of claiming the thread is empty.
+                    thread.messages.isEmpty() && thread.historyFailed -> ThreadPlaceholder(
+                        text = stringResource(R.string.history_load_failed),
+                        busy = false,
+                        onRetry = onRefreshHistory,
+                    )
                     thread.messages.isEmpty() -> ThreadPlaceholder(
                         text = stringResource(R.string.thread_empty),
                         busy = false,
                     )
-                    else -> MessageList(thread.messages, onFileRetry)
+                    else -> MessageList(
+                        messages = thread.messages,
+                        onFileRetry = onFileRetry,
+                        conversationKey = thread.storedId,
+                        hasMore = thread.hasMore,
+                        loadingOlder = thread.loadingOlder,
+                        historyFailed = thread.historyFailed,
+                        refreshing = thread.refreshing,
+                        onLoadOlder = onLoadOlder,
+                        onRefresh = onRefreshHistory,
+                    )
                 }
             }
 
@@ -222,7 +242,11 @@ fun ThreadChatScreen(
 }
 
 @Composable
-private fun ThreadPlaceholder(text: String, busy: Boolean) {
+private fun ThreadPlaceholder(
+    text: String,
+    busy: Boolean,
+    onRetry: (() -> Unit)? = null,
+) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -236,9 +260,18 @@ private fun ThreadPlaceholder(text: String, busy: Boolean) {
         Text(
             text = text,
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (onRetry != null) {
+                MaterialTheme.colorScheme.error
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = if (busy) 14.dp else 0.dp),
         )
+        if (onRetry != null) {
+            TextButton(onClick = onRetry) {
+                Text(stringResource(R.string.retry))
+            }
+        }
     }
 }

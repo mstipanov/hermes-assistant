@@ -53,6 +53,8 @@ import hr.sting.hermes.data.str
 import hr.sting.hermes.data.strOrNull
 import hr.sting.hermes.data.toClarifyQuestion
 import hr.sting.hermes.data.toChatMessage
+import hr.sting.hermes.data.toHistoryMessage
+import hr.sting.hermes.data.mergeHistory
 import hr.sting.hermes.data.toSessionRow
 import hr.sting.hermes.data.withTitle
 import hr.sting.hermes.device.ActionPolicy
@@ -637,6 +639,10 @@ class HermesController(private val app: Application) {
                 currentRuntimeId = null,
                 currentStoredId = null,
                 homeMessages = emptyList(),
+                homeHistoryLoaded = 0,
+                homeHasMore = false,
+                homeLoadingOlder = false,
+                homeHistoryFailed = false,
                 running = false,
                 approval = null,
                 clarify = null,
@@ -689,12 +695,10 @@ class HermesController(private val app: Application) {
         // against the session that was actually on screen. A thread is never that session.
         val lazy = intoThread || storedId != (previous?.currentStoredId ?: _ui.value.currentStoredId)
         AppLog.add("resume $storedId (lazy=$lazy, thread=$intoThread)")
-        var omitted = false
         var result = runCatching { client.call("session.resume", resumeParams(storedId, lazy, omit = false)) }
         val refusal = result.exceptionOrNull()
         if (refusal != null && refusal !is CancellationException && isTranscriptTooLarge(refusal)) {
             AppLog.add("resume $storedId refused as too large, retrying tip-only")
-            omitted = true
             result = runCatching { client.call("session.resume", resumeParams(storedId, lazy = true, omit = true)) }
         }
         var applied = false
@@ -704,8 +708,12 @@ class HermesController(private val app: Application) {
                     AppLog.add("resume $storedId ignored: superseded by a newer switch")
                     return@fold
                 }
+                // A lazy resume (and the tip-only retry) deliberately ships no transcript: the
+                // gateway only acknowledges the session. The stored messages are paged over REST
+                // and merged in before the screen is called ready, so a thread is never "empty".
+                val hydrating = needsHistory(fresh)
                 if (intoThread) {
-                    applyThread(fresh, storedId)
+                    applyThread(fresh, storedId, hydrating = hydrating)
                 } else {
                     // The row may be a conversation or a job thread; both lists carry the title.
                     val state = _ui.value
@@ -715,10 +723,9 @@ class HermesController(private val app: Application) {
                             .firstOrNull { item -> item.id == storedId }
                     applySession(fresh, fallbackStoredId = storedId, fallbackTitle = row?.title)
                 }
-                // Not the whole transcript: either the tip-only retry, or a gateway that answered
-                // before hydrating. Say so instead of letting the screen look truncated.
-                if (omitted || fresh.bool("messages_omitted") || fresh.bool("hydrating")) {
-                    _ui.update { it.copy(notice = app.getString(R.string.older_messages_not_loaded)) }
+                if (hydrating) {
+                    AppLog.add("resume $storedId has no transcript, hydrating over REST")
+                    hydrateHistory(storedId, intoThread)
                 }
                 applied = true
             },
@@ -774,6 +781,10 @@ class HermesController(private val app: Application) {
                 title = before.title,
                 model = before.model,
                 homeMessages = before.homeMessages,
+                homeHistoryLoaded = before.homeHistoryLoaded,
+                homeHasMore = before.homeHasMore,
+                homeLoadingOlder = false,
+                homeHistoryFailed = before.homeHistoryFailed,
                 running = before.running,
             )
         }
@@ -822,6 +833,12 @@ class HermesController(private val app: Application) {
                 title = title,
                 model = model,
                 homeMessages = messages,
+                // A newly applied conversation starts with whatever its resume carried; the REST
+                // pages of this one are not the previous conversation's.
+                homeHistoryLoaded = 0,
+                homeHasMore = false,
+                homeLoadingOlder = false,
+                homeHistoryFailed = false,
                 running = running,
                 error = null,
                 approval = null,
@@ -840,6 +857,208 @@ class HermesController(private val app: Application) {
             .filter { message ->
                 !(message.role == MessageRole.SYSTEM && message.text.isBlank())
             }
+
+    // ── Transcript hydration and paging (REST) ────────────────────────────
+
+    /**
+     * True when the resume reply carries no transcript although the session has one.
+     *
+     * A lazy resume (`lazy` + `defer_history`) answers with `messages: []` and `hydrating`, the
+     * tip-only retry with `messages_omitted`, and a reattached live session can answer with no
+     * messages at all while its `message_count` still holds the stored size — in every case the
+     * visible transcript has to come from the REST pages.
+     */
+    private fun needsHistory(reply: JsonObject): Boolean {
+        if (reply.objects("messages").isNotEmpty()) return false
+        return reply.bool("hydrating") || reply.bool("messages_omitted") || reply.int("message_count") > 0
+    }
+
+    /** One REST page of a stored transcript, mapped onto the chat model, plus the raw row count. */
+    private data class HistoryPage(val messages: List<ChatMessage>, val returned: Int)
+
+    /**
+     * Read one page of [storedId]'s stored transcript.
+     *
+     * `order=latest` pages back from the newest message, so [offset] is simply how many of the
+     * newest messages the view already has. Rows the chat cannot render (a hidden display kind, an
+     * assistant row that only carried tool calls) are dropped here, which is why the raw count —
+     * not the mapped size — decides whether another page exists.
+     */
+    private suspend fun fetchHistoryPage(storedId: String, offset: Int): HistoryPage {
+        val rest = rest ?: throw ApiError(0, app.getString(R.string.not_connected_check_settings))
+        val reply = rest.sessionMessages(
+            sessionId = storedId,
+            limit = HISTORY_PAGE_SIZE,
+            offset = offset,
+            latest = true,
+        )
+        val rows = reply.objects("messages")
+        return HistoryPage(messages = rows.mapNotNull { it.toHistoryMessage() }, returned = rows.size)
+    }
+
+    /**
+     * Put the newest page of [storedId]'s stored transcript on screen.
+     *
+     * A lazy resume only acknowledges the session: the gateway hydrates the model history in the
+     * background and leaves the visible transcript to the client. This is that client side — one
+     * REST page merged over what the live stream already appended, so a turn that lands while the
+     * page is in flight can never be doubled. On failure the flag says the transcript did not load,
+     * because an empty thread with no explanation is the bug this replaces.
+     */
+    private suspend fun hydrateHistory(storedId: String, intoThread: Boolean): Boolean {
+        val page = try {
+            fetchHistoryPage(storedId, offset = 0)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            AppLog.add("history $storedId failed: ${humanError(error)}")
+            _ui.update { state ->
+                if (intoThread) {
+                    val thread = state.thread ?: return@update state
+                    if (thread.storedId != storedId) return@update state
+                    state.copy(thread = thread.copy(loading = false, refreshing = false, historyFailed = true))
+                } else {
+                    if (state.currentStoredId != storedId) return@update state
+                    state.copy(homeHistoryFailed = true, homeRefreshing = false)
+                }
+            }
+            return false
+        }
+        _ui.update { state ->
+            if (intoThread) {
+                val thread = state.thread ?: return@update state
+                if (thread.storedId != storedId) return@update state
+                state.copy(
+                    thread = thread.copy(
+                        messages = mergeHistory(thread.messages, page.messages),
+                        // A refresh of an already paged view keeps its place; a first load starts over.
+                        historyLoaded = maxOf(thread.historyLoaded, HISTORY_PAGE_SIZE),
+                        hasMore = if (thread.historyLoaded > HISTORY_PAGE_SIZE) {
+                            thread.hasMore
+                        } else {
+                            page.returned >= HISTORY_PAGE_SIZE
+                        },
+                        loading = false,
+                        refreshing = false,
+                        historyFailed = false,
+                    ),
+                )
+            } else {
+                if (state.currentStoredId != storedId) return@update state
+                state.copy(
+                    homeMessages = mergeHistory(state.homeMessages, page.messages),
+                    homeHistoryLoaded = maxOf(state.homeHistoryLoaded, HISTORY_PAGE_SIZE),
+                    homeHasMore = if (state.homeHistoryLoaded > HISTORY_PAGE_SIZE) {
+                        state.homeHasMore
+                    } else {
+                        page.returned >= HISTORY_PAGE_SIZE
+                    },
+                    homeRefreshing = false,
+                    homeHistoryFailed = false,
+                )
+            }
+        }
+        return true
+    }
+
+    /**
+     * Fetch the page above the oldest message on screen and prepend it to the conversation on view.
+     *
+     * Called by the "Učitaj starije" row and by a scroll to the very top; a no-op while a page is
+     * already in flight or the transcript is complete, so a fling cannot queue the same page twice.
+     */
+    fun loadOlderMessages() {
+        val state = _ui.value
+        val thread = state.thread
+        if (thread != null) {
+            if (thread.loading || thread.loadingOlder || !thread.hasMore) return
+            _ui.update { current ->
+                val open = current.thread ?: return@update current
+                if (open.storedId != thread.storedId) return@update current
+                current.copy(thread = open.copy(loadingOlder = true))
+            }
+            scope.launch { loadOlderHistory(thread.storedId, intoThread = true, offset = thread.historyLoaded) }
+            return
+        }
+        if (state.homeLoadingOlder || !state.homeHasMore) return
+        val storedId = state.currentStoredId ?: return
+        _ui.update { it.copy(homeLoadingOlder = true) }
+        scope.launch { loadOlderHistory(storedId, intoThread = false, offset = state.homeHistoryLoaded) }
+    }
+
+    /** The [loadOlderMessages] round-trip: one page above the loaded ones, merged in front. */
+    private suspend fun loadOlderHistory(storedId: String, intoThread: Boolean, offset: Int) {
+        val page = try {
+            fetchHistoryPage(storedId, offset = offset)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            AppLog.add("older history $storedId failed: ${humanError(error)}")
+            _ui.update { state ->
+                if (intoThread) {
+                    val thread = state.thread ?: return@update state
+                    if (thread.storedId != storedId) return@update state
+                    state.copy(thread = thread.copy(loadingOlder = false, historyFailed = true))
+                } else {
+                    if (state.currentStoredId != storedId) return@update state
+                    state.copy(homeLoadingOlder = false, homeHistoryFailed = true)
+                }
+            }
+            return
+        }
+        _ui.update { state ->
+            if (intoThread) {
+                val thread = state.thread ?: return@update state
+                if (thread.storedId != storedId) return@update state
+                state.copy(
+                    thread = thread.copy(
+                        messages = mergeHistory(thread.messages, page.messages),
+                        historyLoaded = offset + HISTORY_PAGE_SIZE,
+                        hasMore = page.returned >= HISTORY_PAGE_SIZE,
+                        loadingOlder = false,
+                        historyFailed = false,
+                    ),
+                )
+            } else {
+                if (state.currentStoredId != storedId) return@update state
+                state.copy(
+                    homeMessages = mergeHistory(state.homeMessages, page.messages),
+                    homeHistoryLoaded = offset + HISTORY_PAGE_SIZE,
+                    homeHasMore = page.returned >= HISTORY_PAGE_SIZE,
+                    homeLoadingOlder = false,
+                    homeHistoryFailed = false,
+                )
+            }
+        }
+    }
+
+    /**
+     * Pull-to-refresh and the failed-transcript row: read the newest page again and merge it in.
+     *
+     * A refresh is also how a failing REST read is retried — the row says the history did not load,
+     * and this is the one gesture that asks again.
+     */
+    fun refreshTranscript() {
+        val state = _ui.value
+        val thread = state.thread
+        if (thread != null) {
+            if (thread.loading || thread.loadingOlder) return
+            _ui.update { current ->
+                val open = current.thread ?: return@update current
+                if (open.storedId != thread.storedId) return@update current
+                current.copy(
+                    thread = open.copy(loading = open.messages.isEmpty(), refreshing = true),
+                )
+            }
+            threadJob?.cancel()
+            threadJob = scope.launch { hydrateHistory(thread.storedId, intoThread = true) }
+            return
+        }
+        val storedId = state.currentStoredId ?: return
+        if (state.homeLoadingOlder) return
+        _ui.update { it.copy(homeRefreshing = true) }
+        scope.launch { hydrateHistory(storedId, intoThread = false) }
+    }
 
     fun newChat() {
         // Leaving a job thread first puts the home conversation back before it is replaced.
@@ -863,6 +1082,10 @@ class HermesController(private val app: Application) {
                     currentStoredId = null,
                     title = app.getString(R.string.new_chat),
                     homeMessages = emptyList(),
+                    homeHistoryLoaded = 0,
+                    homeHasMore = false,
+                    homeLoadingOlder = false,
+                    homeHistoryFailed = false,
                     running = false,
                     approval = null,
                     clarify = null,
@@ -958,6 +1181,10 @@ class HermesController(private val app: Application) {
                 currentStoredId = null,
                 error = null,
                 homeMessages = emptyList(),
+                homeHistoryLoaded = 0,
+                homeHasMore = false,
+                homeLoadingOlder = false,
+                homeHistoryFailed = false,
                 running = false,
             )
         }
@@ -1117,6 +1344,9 @@ class HermesController(private val app: Application) {
                 queued = current.queued,
                 // The turn was just interrupted, so the snapshot is a settled conversation.
                 running = false,
+                historyLoaded = current.homeHistoryLoaded,
+                hasMore = current.homeHasMore,
+                historyFailed = current.homeHistoryFailed,
             )
         }
         val title = sessionTitle(id)
@@ -1160,6 +1390,10 @@ class HermesController(private val app: Application) {
                     title = snapshot.title,
                     model = snapshot.model,
                     homeMessages = snapshot.messages,
+                    homeHistoryLoaded = snapshot.historyLoaded,
+                    homeHasMore = snapshot.hasMore,
+                    homeLoadingOlder = false,
+                    homeHistoryFailed = snapshot.historyFailed,
                     input = snapshot.input,
                     queued = snapshot.queued,
                     running = snapshot.running,
@@ -1200,21 +1434,27 @@ class HermesController(private val app: Application) {
      * Deliberately does not touch the home ids or the stored [hr.sting.hermes.data.SettingsStore]
      * last-session id: the thread is a look over the conversation, not a switch of it, and opening
      * one must not change what the next launch resumes.
+     *
+     * [hydrating] keeps the thread on its spinner: the resume carried no transcript, so the REST
+     * page that follows is what makes the thread ready — marking it loaded here would flash the
+     * "no messages yet" line the hydration is there to replace.
      */
-    private fun applyThread(result: JsonObject, storedId: String) {
+    private fun applyThread(result: JsonObject, storedId: String, hydrating: Boolean = false) {
         val runtimeId = result.str("session_id")
         val info = result.obj("info") ?: JsonObject(emptyMap())
         val running = info.bool("running") || result.bool("running")
+        val messages = transcriptOf(result)
         _ui.update { state ->
             val thread = state.thread ?: return@update state
+            if (thread.storedId != storedId) return@update state
             state.copy(
                 thread = thread.copy(
                     storedId = storedId,
                     runtimeId = runtimeId.ifBlank { thread.runtimeId },
                     title = info.str("title").ifBlank { thread.title },
-                    messages = transcriptOf(result),
+                    messages = mergeHistory(thread.messages, messages),
                     running = running,
-                    loading = false,
+                    loading = hydrating && messages.isEmpty(),
                 ),
             )
         }
@@ -1241,6 +1481,10 @@ class HermesController(private val app: Application) {
         val input: String,
         val queued: List<QueuedMessage>,
         val running: Boolean,
+        /** How much of the home transcript was fetched over REST, and whether more remains. */
+        val historyLoaded: Int = 0,
+        val hasMore: Boolean = false,
+        val historyFailed: Boolean = false,
     )
 
     // ── Voice ─────────────────────────────────────────────────────────────
@@ -3308,6 +3552,9 @@ class HermesController(private val app: Application) {
 
         /** Gateway error code for a transcript over `sessions.max_resume_messages` (resume too large). */
         const val RESUME_TOO_LARGE_CODE = 4130
+
+        /** How many messages one page of the REST transcript holds. */
+        const val HISTORY_PAGE_SIZE = 50
     }
 
     fun shutdown() {

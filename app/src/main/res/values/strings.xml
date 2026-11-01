@@ -68,7 +68,9 @@
     <string name="thread_empty">This thread has no messages yet.</string>
     <string name="thread_not_loaded">The thread is still loading. Try again in a moment.</string>
     <string name="thread_voice_home_only">Voice belongs to your main conversation — a job thread is text only.</string>
-    <string name="older_messages_not_loaded">Older messages are not loaded in this view.</string>
+    <string name="load_older">Load older messages</string>
+    <string name="loading_older">Loading older messages…</string>
+    <string name="history_load_failed">The history did not load — pull to retry</string>
     <string name="create">Create</string>
     <string name="start">Start</string>
     <string name="set_up">Set up</string>
