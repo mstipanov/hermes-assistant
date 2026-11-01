@@ -3,6 +3,9 @@
 Beta builds ship features before they reach the stable release. The app keeps the same package and
 is signed with the same key, so installing a beta replaces the stable build on your phone.
 
+## 0.56-beta22
+- **Old threads finally show their history.** A job thread that was opened lazily used to come up empty ("Ova nit još nema poruka") even with hundreds of messages on the server; the transcript is now fetched over REST and the newest page appears immediately, with "Učitaj starije" paging backwards without moving what you are reading.
+
 ## 0.56-beta21
 - **Rename a conversation.** Long-press a conversation in the session sheet, pick "Preimenuj", and the new name is saved on the server and shown immediately in the list and in the chat header. Job threads ("⚙ Job · Thread") are deliberately not renameable — the app parses those names to group them.
 
