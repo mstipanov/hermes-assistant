@@ -25,3 +25,6 @@ tools/spike/__pycache__/
 tools/spike/sherpa-onnx-kws-*/
 tools/spike/*.wav
 tools/spike/*.mp3
+
+# Generated from bootstrap/ by the syncBootstrap Gradle task — never commit the copy.
+app/src/main/assets/bootstrap/

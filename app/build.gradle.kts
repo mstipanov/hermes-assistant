@@ -144,6 +144,18 @@ androidComponents {
     }
 }
 
+/**
+ * The job bundle is shipped inside the APK: `bootstrap/` is the one source of truth, and this
+ * copies it into the assets the app reads at runtime. `preBuild` depends on it, so every build
+ * carries the current scripts instead of a stale snapshot. The destination is gitignored.
+ */
+val syncBootstrap = tasks.register<Sync>("syncBootstrap") {
+    from(rootProject.layout.projectDirectory.dir("bootstrap"))
+    into(layout.projectDirectory.dir("src/main/assets/bootstrap"))
+}
+
+tasks.named("preBuild").configure { dependsOn(syncBootstrap) }
+
 // AGP's Compose mapping producer asks for org.jetbrains.kotlin:compose-group-mapping:2.2.10,
 // a version that was never published; align it with the Kotlin/Compose compiler used here.
 configurations.configureEach {

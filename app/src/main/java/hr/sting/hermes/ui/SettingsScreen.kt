@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -85,6 +87,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import hr.sting.hermes.BuildConfig
 import hr.sting.hermes.R
 import hr.sting.hermes.data.AppSettings
+import hr.sting.hermes.data.BootstrapBundle
+import hr.sting.hermes.data.BootstrapPlan
 import hr.sting.hermes.data.HermesUiState
 import hr.sting.hermes.data.LinkState
 import hr.sting.hermes.util.AppLog
@@ -99,6 +103,7 @@ private enum class SettingsPage {
     CONNECTION,
     VOICE,
     ASSISTANT,
+    SELF_HOSTING,
     UPDATES,
     ADVANCED,
 }
@@ -125,6 +130,7 @@ fun SettingsScreen(
     onCheckUpdate: () -> Unit,
     onInstallUpdate: () -> Unit,
     onOpenActionPermissions: () -> Unit,
+    onInstallBootstrap: (String) -> Unit,
 ) {
     val settings = state.settings
     var page by rememberSaveable { mutableStateOf(SettingsPage.HOME) }
@@ -545,6 +551,172 @@ fun SettingsScreen(
                     }
                 }
 
+                SettingsPage.SELF_HOSTING -> {
+                    // The dialog needs the real size, and the row stays tappable even when the
+                    // bundle is too large: that is where the reason is shown instead of sending.
+                    val plan = remember(context) { BootstrapBundle.plan(context) }
+                    val serverSet = draft.serverUrl.isNotBlank()
+                    var showConfirm by rememberSaveable { mutableStateOf(false) }
+                    val canSend = serverSet && plan is BootstrapPlan.Ready
+
+                    SettingsGroupHeader(stringResource(R.string.settings_self_hosting))
+                    Text(
+                        stringResource(R.string.self_hosting_page_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .alpha(if (serverSet) 1f else 0.5f)
+                            .clickable(
+                                enabled = serverSet,
+                                role = Role.Button,
+                                onClick = { showConfirm = true },
+                            ),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                Icons.Filled.CloudUpload,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    stringResource(R.string.install_bundle_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    stringResource(R.string.install_bundle_desc),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Icon(
+                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    if (!serverSet) {
+                        Text(
+                            stringResource(R.string.install_bundle_no_server),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    } else {
+                        when (plan) {
+                            is BootstrapPlan.Ready -> Text(
+                                stringResource(
+                                    R.string.install_bundle_size,
+                                    plan.version,
+                                    plan.body.byteSize / 1024,
+                                    plan.body.byteSize,
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+
+                            is BootstrapPlan.TooLarge -> Text(
+                                stringResource(
+                                    R.string.install_bundle_too_large,
+                                    plan.bodyBytes / 1024,
+                                    plan.bodyBytes,
+                                    plan.limitBytes / 1024,
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+
+                            is BootstrapPlan.Failed -> Text(
+                                stringResource(R.string.install_bundle_failed, plan.reason),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+
+                    if (showConfirm) {
+                        AlertDialog(
+                            onDismissRequest = { showConfirm = false },
+                            title = { Text(stringResource(R.string.install_bundle_confirm_title)) },
+                            text = {
+                                Column {
+                                    Text(
+                                        stringResource(R.string.install_bundle_confirm_body),
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                    when (plan) {
+                                        is BootstrapPlan.Ready -> {
+                                            Spacer(Modifier.height(8.dp))
+                                            Text(
+                                                stringResource(
+                                                    R.string.install_bundle_size,
+                                                    plan.version,
+                                                    plan.body.byteSize / 1024,
+                                                    plan.body.byteSize,
+                                                ),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+
+                                        is BootstrapPlan.TooLarge -> {
+                                            Spacer(Modifier.height(8.dp))
+                                            Text(
+                                                stringResource(
+                                                    R.string.install_bundle_too_large,
+                                                    plan.bodyBytes / 1024,
+                                                    plan.bodyBytes,
+                                                    plan.limitBytes / 1024,
+                                                ),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.error,
+                                            )
+                                        }
+
+                                        is BootstrapPlan.Failed -> {
+                                            Spacer(Modifier.height(8.dp))
+                                            Text(
+                                                stringResource(
+                                                    R.string.install_bundle_failed,
+                                                    plan.reason,
+                                                ),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.error,
+                                            )
+                                        }
+                                    }
+                                }
+                            },
+                            confirmButton = {
+                                TextButton(
+                                    enabled = canSend,
+                                    onClick = {
+                                        showConfirm = false
+                                        onInstallBootstrap(draft.serverUrl)
+                                    },
+                                ) {
+                                    Text(stringResource(R.string.install_bundle_send))
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { showConfirm = false }) {
+                                    Text(stringResource(R.string.cancel))
+                                }
+                            },
+                        )
+                    }
+                }
+
                 SettingsPage.UPDATES -> {
                     Text(
                         stringResource(R.string.version) + ": ${BuildConfig.VERSION_NAME}",
@@ -793,6 +965,7 @@ private fun pageTitle(page: SettingsPage): String = when (page) {
     SettingsPage.CONNECTION -> stringResource(R.string.connection_section)
     SettingsPage.VOICE -> stringResource(R.string.voice_section)
     SettingsPage.ASSISTANT -> stringResource(R.string.settings_page_assistant)
+    SettingsPage.SELF_HOSTING -> stringResource(R.string.settings_self_hosting)
     SettingsPage.UPDATES -> stringResource(R.string.updates)
     SettingsPage.ADVANCED -> stringResource(R.string.diagnostics)
 }
@@ -829,6 +1002,12 @@ private fun SettingsHome(
         title = stringResource(R.string.settings_page_assistant),
         subtitle = stringResource(R.string.settings_assistant_desc),
         onClick = { onOpen(SettingsPage.ASSISTANT) },
+    )
+    SettingsEntry(
+        icon = Icons.Filled.CloudUpload,
+        title = stringResource(R.string.settings_self_hosting),
+        subtitle = stringResource(R.string.settings_self_hosting_desc),
+        onClick = { onOpen(SettingsPage.SELF_HOSTING) },
     )
     // Builds made with -PwithUpdater=false carry no update channel of their own, so the entry
     // would only lead to a page that can never find an update.

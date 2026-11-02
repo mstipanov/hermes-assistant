@@ -1,0 +1,642 @@
+#!/usr/bin/env python3
+"""Run a long Hermes job in its own session, with status + phone notification.
+
+A **job** is a named container; inside it live named **threads**. A thread is a Hermes session
+titled
+
+    ⚙ <Job> · <Thread>
+
+— the Android app groups sessions by that title, so the wrapper creates exactly that string.
+Re-running the same job+thread continues that thread (`-c <title> --create-if-missing`); a new
+thread name starts a second session inside the same job.
+
+Without `--job` the wrapper keeps its old behaviour: an auto-titled one-shot session driven by
+`--title`, exactly as before, so existing callers do not break.
+
+The job must not guess when it needs a decision: it ends its reply with a line
+
+    DECISION: <question>
+
+and this runner reports it as `needs_decision` instead of `done`.
+
+Usage:
+    hermes-job --job energija --thread glavni --repo ~/IdeaProjects/x --prompt-file p.txt
+    hermes-job --job energija --repo ~/IdeaProjects/x --prompt "..."     # thread = glavni
+    hermes-job --repo ~/IdeaProjects/x --title "legacy title" --prompt-file p.txt
+    hermes-job --list
+    hermes-job --status <job-id>            # or --status <Job> [--thread <Thread>]
+    hermes-job --job energija --thread glavni --answer "<the decision>"
+    hermes-job --job-id <job-id> --answer "<the decision>"
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+
+def _binary(env_name: str, name: str) -> str:
+    """Resolve a CLI without assuming the author's machine layout.
+
+    An explicit environment variable wins, then PATH, then the conventional install under the
+    current user's home. The returned string is only a hint: a missing binary is reported by the
+    run itself, never by this wrapper's import.
+    """
+    return (
+        os.environ.get(env_name)
+        or shutil.which(name)
+        or str(Path.home() / ".hermes" / "bin" / name)
+    )
+
+
+HERMES = _binary("HERMES_BIN", "hermes")
+# Coding engine for a job: "hermes" (default) drives the whole task in a Hermes session; "opencode"
+# hands the task to the OpenCode CLI with no Hermes session at all (no thread, no DECISION protocol).
+OPENCODE = _binary("HERMES_JOB_OPENCODE", "opencode")
+# The OpenCode console: where the session behind a task can be opened. Unset on a server that has
+# no console; the link is then omitted instead of pointing at someone else's host.
+OPENCODE_HOST = os.environ.get("HERMES_OPENCODE_HOST", "").rstrip("/")
+
+
+def opencode_link(session_id: str) -> str:
+    """Deep link into the OpenCode console for one session, or "" when no console is configured.
+
+    The console addresses a server by base64url of its own URL, padding stripped:
+    <host>/server/<b64>/session/<id>
+    """
+    if not OPENCODE_HOST:
+        return ""
+    token = base64.urlsafe_b64encode(OPENCODE_HOST.encode()).decode().rstrip("=")
+    return f"{OPENCODE_HOST}/server/{token}/session/{session_id}"
+
+
+OPENCODE_STATE = Path.home() / ".hermes/state/opencode/sessions"
+
+
+def opencode_state(session_id: str) -> dict:
+    """What the hermes-job-bridge OpenCode plugin last recorded for this session.
+
+    The plugin sees the server event stream, so it knows whether the run ended with a question
+    still unanswered (`questionPending`) — the one thing the wrapper cannot read from the log.
+    """
+    try:
+        return json.loads((OPENCODE_STATE / f"{session_id}.json").read_text())
+    except (OSError, ValueError):
+        return {}
+CANCELLED_RE = re.compile(r"Asked \d+ questions? failed|question was cancelled", re.I)
+ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def cancelled_question(output: str) -> str:
+    """The question `opencode run` cancelled, read out of its own output.
+
+    A non-interactive run answers a question with "Asked N question failed" and then often exits 0
+    with nothing done, so the wrapper has to recover the question from the text to park the job.
+    """
+    m = CANCELLED_RE.search(output or "")
+    if not m:
+        return ""
+    head = ANSI_RE.sub("", output[:m.start()])
+    lines = [ln.strip() for ln in head.splitlines() if ln.strip()]
+    picked: list[str] = []
+    for line in reversed(lines[-40:]):
+        if line.startswith((">", "$", "⚙")) or line.startswith("\u001b"):
+            continue
+        picked.append(line)
+        if "?" in line or len(" ".join(picked)) > 240:
+            break
+    text = " ".join(reversed(picked)).strip()
+    text = re.sub(r"^[\s\u2717\u2502\u2503\u2579\u2022\-]+", "", text)
+    return text[-400:]
+
+
+ENGINES = ("hermes", "opencode")
+ENGINE_MARK = " [opencode]"
+STATE = Path.home() / ".hermes/state/jobs"
+LOGS = Path.home() / ".hermes/logs/jobs"
+NOTIFY_TARGET = os.environ.get("HERMES_JOB_NOTIFY", "telegram")
+# FCM sender CLI (no server, no port): reads ~/.hermes/state/push/tokens.json.
+HERMES_PUSH = os.environ.get("HERMES_PUSH_BIN", str(Path.home() / ".hermes/bin/hermes-push"))
+SESSION_RE = re.compile(r"^Session:\s+(\S+)", re.MULTILINE)
+DECISION_RE = re.compile(r"^\s*DECISION:\s*(.+)$", re.MULTILINE)
+THREAD_ICON = "⚙"
+THREAD_SEP = " · "
+DEFAULT_THREAD = "glavni"
+ICONS = {"done": "✅", "failed": "❌", "needs_decision": "⏸"}
+
+
+def thread_session_title(job_name: str, thread: str, engine: str = "hermes") -> str:
+    """The one title the app groups on. Kept in one place on purpose.
+
+    An OpenCode-backed task carries `` [opencode]`` as a suffix so the app can label it; the parser
+    splits on the icon and the separator, so a suffix inside the thread name is safe.
+    """
+    mark = ENGINE_MARK if engine == "opencode" else ""
+    return f"{THREAD_ICON} {job_name}{THREAD_SEP}{thread}{mark}"
+
+
+def job_config() -> dict:
+    """``~/.hermes/state/jobs/config.json``: {"engine": ..., "dev_engine": ...} with safe defaults."""
+    try:
+        cfg = json.loads((STATE / "config.json").read_text())
+        return cfg if isinstance(cfg, dict) else {}
+    except Exception:
+        return {}
+
+
+def _engine_value(name: str, default: str) -> str:
+    value = str(job_config().get(name) or default).strip().lower()
+    return value if value in ENGINES else default
+
+
+def default_engine(*, dev: bool = False) -> str:
+    """Engine for a job: development tasks may default to OpenCode, everything else to hermes."""
+    return _engine_value("dev_engine", "opencode") if dev else _engine_value("engine", "hermes")
+
+
+def marker_turn(repo: str, session_title: str, text: str) -> str:
+    """Write one message into the job's Hermes thread and return the session id it reports.
+
+    A task executed by OpenCode has no Hermes session of its own, so the wrapper keeps a *marker*
+    thread: the app lists it under "Zadaci" (with the ``[opencode]`` chip) and a notification tap opens
+    it. Two cheap turns per task — one when OpenCode starts, one with the outcome.
+    """
+    cmd = [HERMES, "chat", "-c", session_title, "--create-if-missing", "--oneshot",
+           "--source", "cli", "--in", repo, "-q", text]
+    try:
+        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              text=True, timeout=180)
+        match = SESSION_RE.search(proc.stdout or "")
+        return match.group(1) if match else ""
+    except Exception:
+        return ""
+
+
+def display_title(job_name: str, thread: str) -> str:
+    return f"{job_name}{THREAD_SEP}{thread}"
+
+
+def clean_name(value: str, flag: str) -> str:
+    """Names become half a session title: no separators, no newlines, no doubled icon."""
+    name = (value or "").strip()
+    if not name:
+        raise SystemExit(f"hermes-job: {flag} must not be empty")
+    bad = [c for c in ("·", "\n", "\r") if c in name] + (["⚙"] if THREAD_ICON in name else [])
+    if bad:
+        raise SystemExit(f"hermes-job: {flag} {value!r} must not contain "
+                         f"{', '.join(repr(c) for c in bad)}")
+    return name
+
+
+def notify(subject: str, body: str) -> None:
+    if not NOTIFY_TARGET or NOTIFY_TARGET.lower() in {"none", "off", "0"}:
+        return
+    try:
+        subprocess.run(
+            [HERMES, "send", "-t", NOTIFY_TARGET, "-s", subject, body],
+            check=False, capture_output=True, timeout=60,
+        )
+    except Exception as exc:  # notification must never fail the job
+        print(f"hermes-job: notify failed: {exc}", file=sys.stderr)
+
+
+def push(title: str, body: str, session_id, push_type: str) -> None:
+    """Best-effort FCM push via ~/.hermes/bin/hermes-push (reads the token list itself).
+
+    A push is a convenience: a missing CLI, no registered tokens, a dead network or a rejected
+    token only logs here — the job's own result is already on disk and must not be disturbed.
+    """
+    if os.environ.get("HERMES_JOB_PUSH", "1").lower() in {"0", "off", "no", "none"}:
+        return
+    if not os.path.isfile(HERMES_PUSH):
+        print(f"hermes-job: push skipped ({push_type}): {HERMES_PUSH} missing", file=sys.stderr)
+        return
+    command = [HERMES_PUSH, "--type", push_type, "--title", title,
+               "--body", (body or "")[:900], "--session-id", session_id or ""]
+    try:
+        proc = subprocess.run(command, check=False, capture_output=True, text=True, timeout=60)
+    except Exception as exc:  # a failed push must never break the job
+        print(f"hermes-job: push {push_type} failed (job unaffected): "
+              f"{type(exc).__name__}: {exc}", file=sys.stderr)
+        return
+
+    summary = {}
+    for line in (proc.stdout or "").splitlines():
+        line = line.strip()
+        if line.startswith("{"):
+            try:
+                summary = json.loads(line)
+                break
+            except ValueError:
+                continue
+    if summary:
+        print(f"hermes-job: push {push_type}: sent={summary.get('sent', 0)} "
+              f"failed={summary.get('failed', 0)}", file=sys.stderr)
+    else:
+        detail = (proc.stderr or "").strip().splitlines()
+        print(f"hermes-job: push {push_type} exit {proc.returncode}: "
+              f"{detail[-1] if detail else 'no output'}", file=sys.stderr)
+
+
+def push_status(job: dict, text: str) -> None:
+    """Map a finished job status onto a push type; decisions carry the decision text.
+
+    The push title is the job's display title — "<Job> · <Thread>" for a named job, so the
+    phone groups notifications the same way the session list does.
+    """
+    status = job.get("status")
+    if status == "needs_decision":
+        push(job["title"], job.get("decision") or text[-600:], job.get("session_id"),
+             "job_decision")
+    elif status in ("done", "failed"):
+        push(job["title"], (text or job["summary"] or status)[-600:], job.get("session_id"),
+             f"job_{status}")
+
+
+def notify_subject(job: dict) -> str:
+    """Named jobs are titled "<Job> · <Thread>"; legacy jobs keep the status subject."""
+    return job["title"] if job.get("job") else f"Hermes zadatak: {job['status']}"
+
+
+def summary_headline(job: dict, repo_name: str = "") -> list[str]:
+    icon = ICONS.get(job["status"], "•")
+    tail = f"{job['status']}{THREAD_SEP}{job.get('duration_s', 0)}s"
+    if repo_name:
+        tail += f"{THREAD_SEP}{repo_name}"
+    if job.get("job"):  # the subject already carries "<Job> · <Thread>"
+        return [f"{icon} {tail}"]
+    return [f"{icon} {job['title']}", tail]
+
+
+def write_status(job: dict) -> Path:
+    STATE.mkdir(parents=True, exist_ok=True)
+    path = STATE / f"{job['id']}.json"
+    path.write_text(json.dumps(job, indent=2, ensure_ascii=False))
+    return path
+
+
+def slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:40]
+
+
+def run(repo: str, prompt: str, *, job_name: str | None = None,
+        thread: str | None = None, title: str | None = None,
+        engine: str | None = None, dev: bool = False) -> int:
+    STATE.mkdir(parents=True, exist_ok=True)
+    LOGS.mkdir(parents=True, exist_ok=True)
+    named = bool(job_name)
+    thread_name = (thread or DEFAULT_THREAD) if named else None
+    engine = engine or default_engine(dev=dev)
+    session_title = None
+    if named:
+        title = display_title(job_name, thread_name)
+        session_title = thread_session_title(job_name, thread_name, engine)
+    # Second-resolution ids collide when two jobs start together; keep the readable prefix and
+    # add a short random suffix.
+    job_id = time.strftime("%Y%m%d-%H%M%S") + "-" + os.urandom(2).hex()
+    log_stem = job_id if not named else f"{job_id}-{slug(job_name)}-{slug(thread_name)}"
+    log_path = LOGS / f"{log_stem}.log"
+    job = {
+        "id": job_id, "title": title, "job": job_name, "thread": thread_name,
+        "engine": engine, "repo": repo, "status": "running",
+        "started": time.time(), "finished": None, "exit": None,
+        "session_id": None, "session_title": session_title,
+        "decision": None, "summary": "", "log": str(log_path),
+    }
+    write_status(job)
+    detail = session_title or title
+    print(f"job {job_id} running: {detail}\nlog: {log_path}", flush=True)
+
+    # OpenCode session ids must start with "ses"; keeping the job id inside makes it traceable.
+    oc_session = f"ses-job-{job_id}"
+    if engine == "opencode":
+        # OpenCode runs the task itself. The thread here is only a marker so the app can show the task
+        # and deep-link into it; there is no DECISION protocol and no resumable Hermes turn.
+        marker = marker_turn(
+            repo, session_title,
+            "Marker nit: kodiranje izvrsava OpenCode, ne ti. Ne radi nista i ne koristi alate — "
+            f"odgovori samo jednom recenicom. OpenCode sesija: {oc_session}. "
+            f"Konzola: {opencode_link(oc_session)}")
+        if marker:
+            job["session_id"] = marker
+            write_status(job)
+        cmd = [OPENCODE, "run", "--session", oc_session, prompt]
+        cwd = repo
+    elif named:
+        # Named thread: resolve-or-create by title, so a re-run continues the thread instead of
+        # starting a fresh one-shot session.
+        cmd = [HERMES, "chat", "-c", session_title, "--create-if-missing", "--oneshot",
+               "--source", "cli", "--in", repo, "-q", prompt]
+        cwd = None
+    else:
+        cmd = [HERMES, "chat", "-q", prompt, "--oneshot", "--source", "cli", "--in", repo]
+        cwd = None
+    started = time.time()
+    try:
+        with log_path.open("w") as log:
+            proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                  text=True, timeout=3600, cwd=cwd)
+            output = proc.stdout or ""
+            log.write(output)
+            job["exit"] = proc.returncode
+    except subprocess.TimeoutExpired as exc:
+        output = (exc.stdout or "") if isinstance(exc.stdout, str) else ""
+        job["exit"] = -1
+        job["status"] = "failed"
+        job["summary"] = "timed out after 1h"
+    finally:
+        job["finished"] = time.time()
+        job["duration_s"] = round(job["finished"] - started)
+
+    session = SESSION_RE.search(output)
+    if session:
+        job["session_id"] = session.group(1)
+    decision = DECISION_RE.search(output)
+    if decision:
+        job["decision"] = decision.group(1).strip()
+        job["status"] = "needs_decision"
+    elif job["status"] != "failed":
+        job["status"] = "done" if job["exit"] == 0 else "failed"
+
+    if engine == "opencode" and not job.get("decision") and job["status"] != "failed":
+        # The bridge plugin is the first line of defence; when it did not fire, the run's own output
+        # still says the question was cancelled. Either way the job parks instead of claiming done.
+        asked = cancelled_question(output)
+        if asked:
+            job["status"] = "needs_decision"
+            job["opencode_question"] = asked
+            job["decision"] = f"OpenCode pita: {asked}"
+            job["opencode_link"] = opencode_link(oc_session)
+
+    if engine == "opencode":
+        # An OpenCode run cannot ask: it cancels the form and (often) carries on with assumptions.
+        # The bridge plugin still saw the question, so the job parks on it instead of reporting done.
+        bridge = opencode_state(oc_session)
+        if bridge.get("questionPending") and job["status"] != "failed":
+            job["status"] = "needs_decision"
+            job["decision"] = f"OpenCode pita: {bridge.get('question') or '(bez teksta)'}"
+            job["opencode_question"] = bridge.get("question")
+            job["opencode_link"] = bridge.get("link") or opencode_link(oc_session)
+
+    if engine == "opencode" and session_title:
+        # Close the marker thread with the outcome, so the app shows a finished task with its result
+        # and a link into the OpenCode console instead of a thread that just says "running".
+        tail = "\n".join((output or "").strip().splitlines()[-12:])[:1200]
+        asked = ""
+        if job["decision"]:
+            # The app paints the task red („traži odluku") only when the thread's last message
+            # carries a DECISION: line, so the marker turn has to end with exactly that.
+            asked = (f"\nPitanje koje čeka odgovor: {job['decision']}\n"
+                     "Završi odgovor točno ovom linijom, bez ičega nakon nje:\n"
+                     f"DECISION: {job['decision']}\n")
+        marker_turn(
+            repo, session_title,
+            "Marker nit: OpenCode je zavrsio (status: %s, %ss, exit %s). Ne radi nista i ne koristi "
+            "alate — samo prenesi ovo korisniku u dvije recenice.%s\n\nLog: %s\nOpenCode sesija: %s\n"
+            "Konzola: %s\n\nZadnjih par linija:\n%s"
+            % (job["status"], job.get("duration_s"), job["exit"], asked, log_path, oc_session,
+               opencode_link(oc_session), tail))
+
+    body = output.strip()
+    if len(body) > 1200:
+        body = body[:1200].rstrip() + "\n…"
+    job["summary"] = body
+    write_status(job)
+    push_status(job, body)
+
+    lines = summary_headline(job, Path(repo).name)
+    if job["decision"]:
+        lines.append(f"ODLUKA: {job['decision']}")
+    if job["session_id"]:
+        lines.append(f"sesija: {job['session_id']}")
+    lines.append("")
+    lines.append(body[-800:])
+    notify(notify_subject(job), "\n".join(lines))
+
+    print(json.dumps(job, indent=2, ensure_ascii=False))
+    return 0 if job["status"] == "done" else 1
+
+
+def records() -> list[dict]:
+    STATE.mkdir(parents=True, exist_ok=True)
+    out = []
+    for path in STATE.glob("*.json"):
+        try:
+            record = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        # config.json lives in the same directory; only status records have an id and a status.
+        if isinstance(record, dict) and record.get("id") and record.get("status"):
+            out.append(record)
+    return out
+
+
+def latest_record(job_name: str, thread: str | None = None) -> dict | None:
+    """Most recent status record for a job container (optionally a specific thread)."""
+    matches = [r for r in records()
+               if r.get("job") == job_name and (thread is None or r.get("thread") == thread)]
+    if not matches:
+        return None
+    return max(matches, key=lambda r: r.get("started") or 0)
+
+
+def record_for(job_id: str | None, job_name: str | None = None,
+               thread: str | None = None) -> tuple[dict | None, str]:
+    """Resolve a status record: an explicit id, then a legacy id passed as --job, then a container."""
+    if job_id:
+        path = STATE / f"{job_id}.json"
+        if not path.is_file():
+            return None, f"no such job record {job_id}"
+        return json.loads(path.read_text()), ""
+    if not job_name:
+        return None, "--answer needs --job-id or --job (and --thread when it is not the default)"
+    path = STATE / f"{job_name}.json"  # pre-thread callers passed a record id to --job
+    if path.is_file():
+        return json.loads(path.read_text()), ""
+    record = latest_record(job_name, thread)
+    if record is None:
+        where = f"thread {thread}" if thread else "any thread"
+        return None, f"no job record for {job_name!r} ({where})"
+    return record, ""
+
+
+def answer_opencode(job: dict, text: str) -> int:
+    """Resume an OpenCode job session with the user's answer.
+
+    There is no Hermes session to resume here: the answer goes straight into the OpenCode session
+    the job created, which keeps the console link and the job's own context intact.
+    """
+    oc_session = f"ses-job-{job['id']}"
+    # A run that already continued on its own must not come back as pending: only a question
+    # raised after this answer began is a new one.
+    started = time.time()
+    cmd = [OPENCODE, "run", "--session", oc_session, f"Odgovor na tvoje pitanje: {text}"]
+    with open(job["log"], "a") as log:
+        log.write(f"\n=== answer {time.strftime('%Y-%m-%d %H:%M:%S')} ===\n{text}\n")
+        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                              timeout=3600, cwd=job["repo"])
+        output = proc.stdout or ""
+        log.write(output)
+    job["exit"] = proc.returncode
+    job["finished"] = time.time()
+    job["duration_s"] = round(job["finished"] - started)
+
+    bridge = opencode_state(oc_session)
+    asked_at = bridge.get("questionAt") or ""
+    still_pending = bool(bridge.get("questionPending")) and asked_at > time.strftime(
+        "%Y-%m-%dT%H:%M:%S", time.gmtime(started))
+    if still_pending and proc.returncode == 0:
+        job["status"] = "needs_decision"
+        job["decision"] = f"OpenCode pita: {bridge.get('question') or '(bez teksta)'}"
+        job["opencode_question"] = bridge.get("question")
+    else:
+        job["decision"] = None
+        job["opencode_question"] = None
+        job["status"] = "done" if proc.returncode == 0 else "failed"
+
+    body = output.strip()
+    job["summary"] = body[:1200]
+    write_status(job)
+    push_status(job, body)
+    if job.get("session_title"):
+        # Close the marker thread again: a DECISION line left as its last message would keep the
+        # task painted red in the app even though the answer just landed.
+        marker_turn(
+            job["repo"], job["session_title"],
+            "Marker nit: odgovoreno je na OpenCode pitanje (status: %s). Ne radi nista i ne koristi "
+            "alate — prenesi u jednoj recenici.%s"
+            % (job["status"],
+               f"\nNovo pitanje čeka odgovor: {job['decision']}" if job["decision"] else ""))
+    lines = summary_headline(job)
+    if job["decision"]:
+        lines.append(f"ODLUKA: {job['decision']}")
+    if job.get("opencode_link"):
+        lines.append(f"konzola: {job['opencode_link']}")
+    lines.append("")
+    lines.append(body[-800:])
+    notify(notify_subject(job), "\n".join(lines))
+    print(json.dumps(job, indent=2, ensure_ascii=False))
+    return 0 if job["status"] == "done" else 1
+
+
+def answer(job_id: str | None, job_name: str | None, thread: str | None, text: str) -> int:
+    """Resume a job that parked on a DECISION with the user's answer."""
+    job, error = record_for(job_id, job_name, thread)
+    if job is None:
+        print(f"hermes-job: {error}", file=sys.stderr)
+        return 2
+    if job.get("engine") == "opencode":
+        return answer_opencode(job, text)
+    if not job.get("session_id"):
+        print(f"hermes-job: job {job['id']} has no session id", file=sys.stderr)
+        return 2
+    cmd = [HERMES, "chat", "--resume", job["session_id"], "--oneshot", "--source", "cli",
+           "--in", job["repo"], "-q", text]
+    started = time.time()
+    with open(job["log"], "a") as log:
+        log.write(f"\n=== answer {time.strftime('%Y-%m-%d %H:%M:%S')} ===\n{text}\n")
+        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                              timeout=3600)
+        output = proc.stdout or ""
+        log.write(output)
+    job["exit"] = proc.returncode
+    job["finished"] = time.time()
+    job["duration_s"] = round(job["finished"] - started)
+    decision = DECISION_RE.search(output)
+    if decision:
+        job["decision"] = decision.group(1).strip()
+        job["status"] = "needs_decision"
+    else:
+        job["decision"] = None
+        job["status"] = "done" if proc.returncode == 0 else "failed"
+    body = output.strip()
+    job["summary"] = body[:1200]
+    write_status(job)
+    push_status(job, body)
+    lines = summary_headline(job)
+    if job["decision"]:
+        lines.append(f"ODLUKA: {job['decision']}")
+    lines.append(body[-800:])
+    notify(notify_subject(job), "\n".join(lines))
+    print(json.dumps(job, indent=2, ensure_ascii=False))
+    return 0 if job["status"] == "done" else 1
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(
+        description="Run a Hermes job thread: session titled '⚙ <Job> · <Thread>'.")
+    ap.add_argument("--repo")
+    ap.add_argument("--job", help="job container name (omit for the legacy one-shot session); "
+                                  "with --answer, the job whose thread to resume")
+    ap.add_argument("--thread", help=f"thread name inside the job (default: {DEFAULT_THREAD})")
+    ap.add_argument("--title", help="legacy mode: label for the session; ignored with --job")
+    ap.add_argument("--prompt-file")
+    ap.add_argument("--prompt")
+    ap.add_argument("--list", action="store_true")
+    ap.add_argument("--status", help="status record id, or a job name (with --thread)")
+    ap.add_argument("--job-id", help="status record id to resume")
+    ap.add_argument("--answer", help="answer for a job that parked on DECISION")
+    ap.add_argument("--dev", action="store_true",
+                    help="software-development task: use the configured dev engine "
+                         "(dev_engine in ~/.hermes/state/jobs/config.json, default opencode)")
+    ap.add_argument("--engine", choices=ENGINES,
+                    help="who executes the task: hermes (default, keeps a thread + DECISION protocol) "
+                         "or opencode (OpenCode CLI in the repo; no thread, no DECISION). "
+                         "Default comes from ~/.hermes/state/jobs/config.json")
+    args = ap.parse_args()
+
+    if args.list:
+        STATE.mkdir(parents=True, exist_ok=True)
+        for job in sorted(records(), key=lambda r: r.get("started") or 0, reverse=True)[:20]:
+            job_name = job.get("job") or "-"
+            thread = job.get("thread") or "-"
+            print(f"{job['id']}  {job['status']:<15} {job_name:<16} {thread:<12} "
+                  f"{job['title'][:50]}")
+        return 0
+    if args.status:
+        # `<id>` first (the historical form), then a job name (+ optional --thread).
+        if (STATE / f"{args.status}.json").is_file():
+            record, error = record_for(args.status)
+        else:
+            record, error = record_for(None, args.status, args.thread)
+        if record is None:
+            print(f"hermes-job: {error}", file=sys.stderr)
+            return 2
+        print(json.dumps(record, indent=2, ensure_ascii=False))
+        return 0
+    if args.answer and (args.job_id or args.job):
+        return answer(args.job_id, args.job, args.thread, args.answer)
+
+    if args.job:
+        job_name = clean_name(args.job, "--job")
+        thread = clean_name(args.thread or DEFAULT_THREAD, "--thread")
+        if args.title:
+            print("hermes-job: --title ignored with --job "
+                  f"(the title is '{thread_session_title(job_name, thread)}')", file=sys.stderr)
+        if not (args.repo and (args.prompt or args.prompt_file)):
+            ap.error("--repo and --prompt/--prompt-file are required")
+        prompt = args.prompt or Path(args.prompt_file).read_text()
+        return run(os.path.expanduser(args.repo), prompt, job_name=job_name, thread=thread,
+                   engine=args.engine, dev=args.dev)
+
+    if not (args.repo and args.title and (args.prompt or args.prompt_file)):
+        ap.error("--repo, --title and --prompt/--prompt-file are required "
+                 "(or --job/--thread, which derive the title)")
+    if args.thread:
+        print("hermes-job: --thread ignored without --job (legacy mode has no container)",
+              file=sys.stderr)
+    prompt = args.prompt or Path(args.prompt_file).read_text()
+    return run(os.path.expanduser(args.repo), prompt, title=args.title, engine=args.engine,
+               dev=args.dev)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

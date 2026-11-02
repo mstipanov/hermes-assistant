@@ -686,4 +686,20 @@
     <string name="test_session_title">Test · %1$s</string>
     <string name="test_voice_section">Test voice</string>
     <string name="activity_start_denied">Android blocked opening that screen. Open Hermes and try again. (%1$s)</string>
+
+    <!-- Self-hosting: hand this Hermes the app's own job machinery. -->
+    <string name="settings_self_hosting">Self-hosting</string>
+    <string name="settings_self_hosting_desc">Hand this Hermes its own job machinery</string>
+    <string name="self_hosting_page_desc">The app can give the connected Hermes the same task machinery it uses locally: the job wrapper, the long-jobs skill, the OpenCode bridge and an optional gateway patch. It travels as one normal chat message — there is no upload endpoint.</string>
+    <!-- The row name requested by the product; kept in Croatian in every locale. -->
+    <string name="install_bundle_title">Postavi na ovaj Hermes</string>
+    <string name="install_bundle_desc">Send the bundle to the connected server and watch the agent install it.</string>
+    <string name="install_bundle_no_server">Set the server URL under Connection first.</string>
+    <string name="install_bundle_size">Bundle %1$s · message %2$d KB (%3$d bytes)</string>
+    <string name="install_bundle_confirm_title">Postavi na ovaj Hermes?</string>
+    <string name="install_bundle_confirm_body">This sends one message to the current session and writes these files into the connected Hermes (paths are on the server; ~ is the server user\'s home):\n\n• ~/.hermes/bin/hermes-job — job wrapper, executable\n• ~/.hermes/skills/autonomous-ai-agents/long-jobs/SKILL.md — the long-jobs skill\n• ~/.config/opencode/plugins/hermes-job-bridge.js — OpenCode bridge\n• ~/.hermes/patches/session-list-ended-at.patch — optional, applied only with consent\n• ~/.hermes/state/jobs/config.json — engine hermes / dev_engine opencode, only if missing\n\nThe agent runs the bundled install and reports its checks. It may ask before applying the patch. The message is placed in the conversation so you can watch it.</string>
+    <string name="install_bundle_too_large">The message would be %1$d KB (%2$d bytes), over the %3$d KB limit. Nothing was sent.</string>
+    <string name="install_bundle_failed">The bundle is not readable in this build: %1$s. Nothing was sent.</string>
+    <string name="install_bundle_send">Send</string>
+    <string name="install_bundle_sent">Sent the job bundle (%1$d bytes). Watch the conversation.</string>
 </resources>

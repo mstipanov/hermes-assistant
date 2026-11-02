@@ -685,4 +685,19 @@
     <string name="test_session_title">Test · %1$s</string>
     <string name="test_voice_section">Testiraj glas</string>
     <string name="activity_start_denied">Android je blokirao otvaranje tog ekrana. Otvori Hermes i pokušaj ponovno. (%1$s)</string>
+
+    <!-- Self-hosting: predaja vlastite mašinerije zadataka ovom Hermesu. -->
+    <string name="settings_self_hosting">Self-hosting</string>
+    <string name="settings_self_hosting_desc">Predaj ovom Hermesu njegovu mašineriju zadataka</string>
+    <string name="self_hosting_page_desc">Aplikacija može povezanom Hermesu dati istu mašineriju zadataka koju koristi lokalno: omotač zadataka, vještinu dugih zadataka, OpenCode most i neobaveznu zakrpu gatewaya. Sve putuje kao jedna obična poruka u razgovoru — nema upload endpointa.</string>
+    <string name="install_bundle_title">Postavi na ovaj Hermes</string>
+    <string name="install_bundle_desc">Pošalji paket povezanom serveru i gledaj kako ga agent instalira.</string>
+    <string name="install_bundle_no_server">Prvo upiši adresu servera u Povezivanju.</string>
+    <string name="install_bundle_size">Paket %1$s · poruka %2$d KB (%3$d bajtova)</string>
+    <string name="install_bundle_confirm_title">Postavi na ovaj Hermes?</string>
+    <string name="install_bundle_confirm_body">Ovo šalje jednu poruku u trenutni razgovor i upisuje ove datoteke u povezani Hermes (putanje su na serveru; ~ je dom korisnika servera):\n\n• ~/.hermes/bin/hermes-job — omotač zadataka, izvršan\n• ~/.hermes/skills/autonomous-ai-agents/long-jobs/SKILL.md — vještina dugih zadataka\n• ~/.config/opencode/plugins/hermes-job-bridge.js — OpenCode most\n• ~/.hermes/patches/session-list-ended-at.patch — neobavezno, primjenjuje se samo uz pristanak\n• ~/.hermes/state/jobs/config.json — engine hermes / dev_engine opencode, samo ako ne postoji\n\nAgent pokreće priloženu instalaciju i javlja provjere. Može pitati prije primjene zakrpe. Poruka ostaje u razgovoru pa možeš gledati instalaciju.</string>
+    <string name="install_bundle_too_large">Poruka bi imala %1$d KB (%2$d bajtova), više od granice od %3$d KB. Ništa nije poslano.</string>
+    <string name="install_bundle_failed">Paket nije čitljiv u ovoj verziji: %1$s. Ništa nije poslano.</string>
+    <string name="install_bundle_send">Pošalji</string>
+    <string name="install_bundle_sent">Paket zadataka poslan (%1$d bajtova). Gledaj razgovor.</string>
 </resources>

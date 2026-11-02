@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -120,6 +121,16 @@ class MainActivity : ComponentActivity() {
                 }
                 LaunchedEffect(mode) { core.setUiMode(mode) }
 
+                // Handing the job bundle to the server must show the conversation the agent is
+                // about to work in, even when the app was sitting on the orb.
+                var handledChatRequest by rememberSaveable { mutableIntStateOf(0) }
+                LaunchedEffect(state.chatRequestVersion) {
+                    if (state.chatRequestVersion > handledChatRequest) {
+                        handledChatRequest = state.chatRequestVersion
+                        mode = "chat"
+                    }
+                }
+
                 // Cold start: let the controller pick its initial session first. Otherwise the
                 // two resumes (last session vs. the notified job) race and either can win.
                 val sessionSettled = state.currentRuntimeId != null ||
@@ -217,6 +228,7 @@ class MainActivity : ComponentActivity() {
                             onCheckUpdate = core::checkForUpdates,
                             onInstallUpdate = core::installUpdate,
                             onOpenActionPermissions = core::openActionPermissions,
+                            onInstallBootstrap = core::installJobBundle,
                         )
 
                         mode == "chat" -> ChatScreen(

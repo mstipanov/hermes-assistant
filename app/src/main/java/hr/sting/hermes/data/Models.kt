@@ -444,6 +444,12 @@ data class HermesUiState(
     val queued: List<QueuedMessage> = emptyList(),
     val androidTtsVoices: List<TtsVoiceOption> = emptyList(),
     val update: UpdateUiState = UpdateUiState(),
+    /**
+     * Incremented when the controller wants the conversation on screen: sending the job bundle
+     * closes Settings and asks MainActivity to show the chat, so the user watches the install
+     * instead of landing back on the orb.
+     */
+    val chatRequestVersion: Int = 0,
 ) {
     val connected: Boolean get() = link is LinkState.Ready
 

@@ -18,6 +18,8 @@ import kotlinx.coroutines.cancel
 import hr.sting.hermes.data.ApiError
 import hr.sting.hermes.data.AppSettings
 import hr.sting.hermes.data.ApprovalPrompt
+import hr.sting.hermes.data.BootstrapBundle
+import hr.sting.hermes.data.BootstrapPlan
 import hr.sting.hermes.data.ChatMessage
 import hr.sting.hermes.data.ClarifyPrompt
 import hr.sting.hermes.data.DeviceActionPrompt
@@ -2255,11 +2257,56 @@ class HermesController(private val app: Application) {
     }
 
     /**
+     * Hand the app's own job machinery to the connected Hermes as one normal user message.
+     *
+     * The bundle is packed from the APK's assets ([BootstrapBundle]) and travels through the same
+     * [sendMessage] path as typed text: no upload, no second connection. Settings closes first and
+     * the chat is requested so the user can watch the agent unpack and install it. A bundle over
+     * [BootstrapBundle.MAX_MESSAGE_BYTES] is refused here, before anything is sent.
+     */
+    fun installJobBundle(serverUrl: String) {
+        if (serverUrl.isBlank()) {
+            _ui.update { it.copy(notice = app.getString(R.string.install_bundle_no_server)) }
+            return
+        }
+        when (val plan = BootstrapBundle.plan(app)) {
+            is BootstrapPlan.Ready -> {
+                AppLog.add(
+                    "bootstrap bundle: ${plan.version}, ${plan.files.size} files, " +
+                        "${plan.body.byteSize} bytes",
+                )
+                _ui.update {
+                    it.copy(
+                        showSettings = false,
+                        chatRequestVersion = it.chatRequestVersion + 1,
+                        notice = app.getString(R.string.install_bundle_sent, plan.body.byteSize),
+                    )
+                }
+                sendMessage(plan.body.text)
+            }
+
+            is BootstrapPlan.TooLarge -> _ui.update {
+                it.copy(
+                    error = app.getString(
+                        R.string.install_bundle_too_large,
+                        plan.bodyBytes / 1024,
+                        plan.bodyBytes,
+                        plan.limitBytes / 1024,
+                    ),
+                )
+            }
+
+            is BootstrapPlan.Failed -> _ui.update {
+                it.copy(error = app.getString(R.string.install_bundle_failed, plan.reason))
+            }
+        }
+    }
+
+    /**
      * Where a message written in the composer on screen came from. A job thread wins over voice:
      * the thread composer is text-only, and a thread send belongs to the job, not to the home
      * conversation — the two facts a label has to keep apart.
-     */
-    private fun originOf(thread: ThreadState?, fromVoice: Boolean): MessageOrigin = when {
+     */    private fun originOf(thread: ThreadState?, fromVoice: Boolean): MessageOrigin = when {
         thread != null -> MessageOrigin.THREAD
         fromVoice -> MessageOrigin.VOICE
         else -> MessageOrigin.TYPED
