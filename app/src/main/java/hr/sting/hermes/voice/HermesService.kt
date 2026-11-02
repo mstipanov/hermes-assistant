@@ -89,18 +89,12 @@ class HermesService : Service() {
             return
         }
         running = true
-        // Two features can keep this service alive, and they are no longer the same switch: the
-        // wake word holds the microphone, hands-free keeps the assistant ready in the background.
-        // The spotter itself starts only while the wake-word switch is on and stops — releasing the
-        // mic — the moment it is turned off.
+        // The service lives only while there is something to listen for: the always-on wake word, or
+        // a dictation session that is actually running (the controller starts it for that). Hands-free
+        // is a voice-mode flag and keeps nothing alive, so an idle service with the wake word off
+        // stops here instead of sitting in the foreground promising to listen.
         val settings = SettingsStore.shared(this)
         val wakeWord = settings.current.wakeWordEnabled
-        val handsFree = settings.current.handsFree
-        if (!wakeWord && !handsFree) {
-            Log.i(TAG, "wake word and hands-free both off: nothing to do, stopping")
-            stopSelf()
-            return
-        }
         notifiedWakeWord = wakeWord
         observerJob = scope.launch {
             combine(
@@ -109,9 +103,14 @@ class HermesService : Service() {
             ) { state, wake -> state to wake }
                 .collect { (state, wake) ->
                     val listen = wake && state == "idle"
-                    Log.i(TAG, "gate: voiceState=$state wakeWord=$wake -> listening=$listen")
+                    val dictating = state == "listening" || state == "transcribing"
+                    Log.i(
+                        TAG,
+                        "gate: voiceState=$state wakeWord=$wake -> listening=$listen dictating=$dictating",
+                    )
                     if (listen) startWakeLoop() else stopWakeLoop()
                     refreshNotification(wake)
+                    if (!wake && !dictating) stopSelf()
                 }
         }
     }
@@ -260,8 +259,8 @@ class HermesService : Service() {
     }
 
     /**
-     * The notification text follows the feature that keeps the service up: with the wake word on it
-     * invites the phrase, under hands-free alone it must not claim to be listening for one.
+     * The notification says what the service is doing: with the wake word on it invites the phrase,
+     * while a dictation-only session must not claim to be listening for one.
      */
     private fun buildNotification(): Notification {
         val wakeWord = SettingsStore.shared(this).current.wakeWordEnabled
@@ -279,13 +278,9 @@ class HermesService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher)
-            .setContentTitle(
-                getString(if (wakeWord) R.string.notif_title else R.string.notif_title_hands_free),
-            )
+            .setContentTitle(getString(R.string.notif_title))
             .setContentText(
-                getString(
-                    if (wakeWord) R.string.notif_text else R.string.notif_text_hands_free,
-                ),
+                getString(if (wakeWord) R.string.notif_text else R.string.notif_text_dictation),
             )
             .setContentIntent(openIntent)
             .setOngoing(true)
@@ -340,11 +335,10 @@ class HermesService : Service() {
         }
 
         fun applySettings(context: Context, settings: AppSettings) {
-            // The service exists to run the keyword spotter and to keep the assistant reachable in
-            // the background. Either switch can need it — hands-free alone has nothing to listen for
-            // but still belongs in the foreground, and the wake word alone listens without it — so
-            // it stops only when both are off.
-            if (settings.hasCompletedOnboarding && (settings.wakeWordEnabled || settings.handsFree)) {
+            // The wake word is the only thing that keeps this service alive outside a dictation: it
+            // is what listens. Hands-free is a voice-mode flag with nothing to listen for on its own,
+            // so a lone hands-free toggle must not leave a notification running.
+            if (settings.hasCompletedOnboarding && settings.wakeWordEnabled) {
                 start(context)
             } else {
                 stop(context)

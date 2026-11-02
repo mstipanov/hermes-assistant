@@ -419,9 +419,8 @@
     <string name="mic_busy">The microphone is busy or unavailable.</string>
     <string name="mic_error">Microphone: %1$s</string>
     <string name="notif_title">Hermes is listening</string>
-    <string name="notif_title_hands_free">Hermes is ready</string>
     <string name="notif_text">Say \"Hey Hermes\"</string>
-    <string name="notif_text_hands_free">Hands-free is on — tap to talk</string>
+    <string name="notif_text_dictation">Dictating…</string>
     <string name="notif_stop">Stop</string>
     <string name="notif_channel_name">Hermes voice assistant</string>
     <string name="notif_channel_desc">Always-on wake word listening and voice replies</string>

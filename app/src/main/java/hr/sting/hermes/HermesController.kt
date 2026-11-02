@@ -91,7 +91,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -310,9 +312,10 @@ class HermesController(private val app: Application) {
         }
         val settings = settingsStore.current
         watchNetwork()
+        watchVoiceSessionService()
         if (settings.isConfigured && settings.hasCompletedOnboarding) {
             connect()
-            if (settings.wakeWordEnabled || settings.handsFree) HermesService.start(app)
+            if (settings.wakeWordEnabled) HermesService.start(app)
         }
     }
 
@@ -1530,6 +1533,28 @@ class HermesController(private val app: Application) {
         settingsStore.save(updated)
         _ui.update { it.copy(settings = updated) }
         AppLog.add("mic mode: $mode")
+    }
+
+    /**
+     * The voice service exists only while there is something to listen for: the always-on wake word,
+     * or a dictation session that is actually running.
+     *
+     * Starting it with the microphone open is the controller's job (this watcher); the service itself
+     * stops once the dictation ends and the wake word is off, so no foreground notification sits
+     * there promising to listen when nothing does. Hands-free is a voice-mode flag, not a service
+     * keep-alive.
+     */
+    private fun watchVoiceSessionService() {
+        scope.launch {
+            _ui.map { it.voiceState }.distinctUntilChanged().collect { state ->
+                val dictating = state == "listening" || state == "transcribing"
+                if (dictating) {
+                    HermesService.start(app)
+                } else if (!settingsStore.current.wakeWordEnabled) {
+                    HermesService.stop(app)
+                }
+            }
+        }
     }
 
     fun startVoice() {

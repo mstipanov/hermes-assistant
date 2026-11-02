@@ -422,9 +422,8 @@
     <string name="mic_busy">Mikrofon je zauzet ili nedostupan.</string>
     <string name="mic_error">Mikrofon: %1$s</string>
     <string name="notif_title">Hermes sluša</string>
-    <string name="notif_title_hands_free">Hermes je spreman</string>
     <string name="notif_text">Reci \"Hey Hermes\"</string>
-    <string name="notif_text_hands_free">Hands-free je uključen — dodirni za razgovor</string>
+    <string name="notif_text_dictation">Diktiranje…</string>
     <string name="notif_stop">Zaustavi</string>
     <string name="notif_channel_name">Hermes glasovni asistent</string>
     <string name="notif_channel_desc">Stalno slušanje wake worda i glasovni odgovori</string>
