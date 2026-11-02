@@ -19,7 +19,14 @@ data class LinkSpan(val start: Int, val end: Int, val url: String)
  */
 private val HTTP_URL = Regex("""https?://[^\s<>"`]+""", RegexOption.IGNORE_CASE)
 
-private const val OPENCODE_CONSOLE_PREFIX = "https://opencode.sting.hr/server/"
+/**
+ * An OpenCode console URL by shape, not by host: `/server/<workspace token>/session/<session id>`.
+ * Any self-hosted OpenCode matches this, and a stranger's console is on their own domain.
+ */
+private val OPENCODE_CONSOLE = Regex(
+    """^https?://[^/]+/server/[A-Za-z0-9_=-]+/session/[A-Za-z0-9_\-]+$""",
+    RegexOption.IGNORE_CASE,
+)
 
 /** Punctuation a sentence leaves on the end of a URL: „…-7cec." or „(…-7cec)". */
 private const val TRAILING_PUNCTUATION = ".,;:!?»…'\""
@@ -38,15 +45,13 @@ fun httpLinks(text: String): List<LinkSpan> {
 }
 
 /**
- * The OpenCode console URL of a job thread — `https://opencode.sting.hr/server/<workspace>/session/
- * ses-job-…` — which the `hermes-job` wrapper writes into its marker note. Null when the transcript
- * carries none yet: an older wrapper run wrote only the bare host, and a thread that has not been
- * hydrated has no messages to read.
+ * The OpenCode console URL of a job thread — `<console host>/server/<workspace>/session/ses-job-…` —
+ * which the `hermes-job` wrapper writes into its marker note. Matched by shape so it works against any
+ * console host, not only the author's. Null when the transcript carries none yet: a thread that has not
+ * been hydrated has no messages to read.
  */
-fun openCodeConsoleUrl(text: String): String? = httpLinks(text).firstOrNull { span ->
-    span.url.startsWith(OPENCODE_CONSOLE_PREFIX, ignoreCase = true) &&
-        span.url.contains("/session/", ignoreCase = true)
-}?.url
+fun openCodeConsoleUrl(text: String): String? =
+    httpLinks(text).firstOrNull { span -> OPENCODE_CONSOLE.matches(span.url) }?.url
 
 /** The first console URL among [messages]: the marker note arrives before the work it announces. */
 fun openCodeConsoleUrl(messages: List<ChatMessage>): String? =

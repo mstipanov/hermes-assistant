@@ -183,3 +183,29 @@ Build switches, all optional and all defaulting to the previous behaviour:
 | patch not re-applied after `hermes update` | same as above, only after an update |
 | FCM project / `google-services.json` | no push; notifications only while the app runs |
 | own `UPDATE_BASE_URL` or `-PwithUpdater=false` | updater offers a foreign build that the signer check refuses |
+
+## 8. Android permissions
+
+Device actions run **on the phone**, so the app needs the matching Android permission before it can do
+anything the agent asks. Nothing is granted at install time:
+
+- The first time an action needs one (contacts, phone, SMS, calendar, microphone, notifications), the app
+  shows what it needs with a **„Dopusti"** button that raises the system prompt, then retries the action
+  once.
+- **Settings → Action permissions → „Dozvole sustava"** lists every permission with its live state and a
+  button that requests it (or opens the right system page for the ones without a runtime prompt: display
+  over other apps, accessibility, Do Not Disturb access, all-files access, notification listener).
+- The separate action-policy list on the same screen is the app's own allow/confirm/deny layer; it does
+  not grant the Android permission above it.
+
+Voice: „Slušaj Hey Hermes" is its own switch, independent of hands-free. Off means no keyword spotter, no
+foreground service and no notification; dictation by button keeps working. That is the switch to turn off
+for a phone that should never listen in the background.
+
+## 9. Job threads run by OpenCode
+
+`hermes-job --dev` can execute a task through the OpenCode CLI; the task still appears under „Zadaci" with
+an **opencode** chip, and the thread carries the console link the wrapper wrote. The app does not know or
+care which host that console is on — it links whatever URL of the shape
+`<host>/server/<workspace>/session/<session id>` appears in the thread — so a self-hoster's own OpenCode
+console works without a rebuild. Nothing in the app has to be configured for this.
