@@ -36,7 +36,7 @@ android {
         applicationId = "hr.sting.hermes"
         minSdk = 26
         targetSdk = 36
-        versionCode = 78
+        versionCode = 79
         versionName = "0.56"
         // The in-app updater reads <UPDATE_BASE_URL>/version and only installs APKs from that
         // host. The beta build type overrides it so betas update from the beta channel.
@@ -104,6 +104,13 @@ android {
 
     packaging {
         resources.excludes += setOf("META-INF/*.kotlin_module")
+    }
+
+    lint {
+        // The app is Compose-only: MainActivity is a ComponentActivity and there are no Fragments in
+        // the build, so the FragmentActivity bug this check guards against (fragment < 1.3.0 not
+        // calling super.onRequestPermissionsResult) cannot occur. Keep it reported, never fatal.
+        warning += "InvalidFragmentVersionForActivityResult"
     }
 }
 

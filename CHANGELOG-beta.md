@@ -3,6 +3,13 @@
 Beta builds ship features before they reach the stable release. The app keeps the same package and
 is signed with the same key, so installing a beta replaces the stable build on your phone.
 
+## 0.56-beta23
+- **Permissions are handled inside the app.** When a device action needs an Android permission you never granted, the app now shows what it needs and asks for it, instead of pointing you at a settings screen that only controls the app's own action list. Settings → Action permissions also gained a "Dozvole sustava" section listing every required permission with its live state and a button that requests it or opens the right system page.
+- **"Hey Hermes" has its own switch.** It no longer rides on hands-free: turning it off stops the keyword spotter and releases the microphone, dictation by button still works, and the voice service (with its notification) exists only while the wake word is on or a dictation is running.
+- **Every message says where it came from** — "ti · tipkano", "ti · glas", "ti · iz reda", "ti · nit" — so an unexpected message is traceable at a glance instead of pulling the history from the server and guessing.
+- **Debug builds start in their own test session**, so an automated test can never type into your real conversation.
+- Job threads executed by OpenCode carry an "opencode" chip.
+
 ## 0.56-beta22
 - **Old threads finally show their history.** A job thread that was opened lazily used to come up empty ("Ova nit još nema poruka") even with hundreds of messages on the server; the transcript is now fetched over REST and the newest page appears immediately, with "Učitaj starije" paging backwards without moving what you are reading.
 
