@@ -133,6 +133,8 @@ dependencies {
     implementation("com.google.firebase:firebase-messaging:24.1.2")
     implementation(files("libs/sherpa-onnx-1.13.8.aar"))
 
+    testImplementation("junit:junit:4.13.2")
+
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
 

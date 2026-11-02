@@ -162,12 +162,24 @@ data class SessionRow(
      * went quiet painted "running" for as long as nothing else about the list changed.
      */
     val running: Boolean = false,
+    /**
+     * Status read from an `[opencode]` thread's marker messages; null for every other thread or
+     * when the marker text was not available. [JobStatus] wins over [running]'s activity rule.
+     */
+    val jobStatus: JobStatus? = null,
+    /** The thread's last message text when the caller read it (REST or a hydrated transcript). */
+    val lastMessageText: String? = null,
 ) {
     /** A job thread (by title marker) or a headless run, not a conversation the user started. */
     val isJob: Boolean get() = jobName != null || source.lowercase() in JOB_SOURCES
 
     /** The job parked on a question (its last message carries the DECISION: line). */
-    val needsDecision: Boolean get() = isJob && preview.contains("DECISION:")
+    val needsDecision: Boolean
+        get() = when (jobStatus) {
+            JobStatus.NEEDS_DECISION -> true
+            JobStatus.RUNNING, JobStatus.DONE -> false
+            null -> isJob && preview.contains("DECISION:")
+        }
 
     /** The title without the marker: "Tetris · razvoj". */
     val displayTitle: String
@@ -472,8 +484,15 @@ data class HermesUiState(
     val visibleHistoryFailed: Boolean get() = thread?.historyFailed ?: homeHistoryFailed
 }
 
-/** [nowSeconds] is the clock the [SessionRow.running] decision is taken with — one read per list refresh. */
-fun JsonObject.toSessionRow(nowSeconds: Double = System.currentTimeMillis() / 1000.0): SessionRow {
+/**
+ * [nowSeconds] is the clock the [SessionRow.running] decision is taken with — one read per list refresh.
+ * [lastText] is the thread's last message when the caller already read it; the `[opencode]` marker
+ * rule uses it instead of message age.
+ */
+fun JsonObject.toSessionRow(
+    nowSeconds: Double = System.currentTimeMillis() / 1000.0,
+    lastText: String? = null,
+): SessionRow {
     val title = str("title").ifBlank { "Bez naslova" }
     // "⚙ Tetris · razvoj" is a job thread; any other title is an ordinary conversation.
     val parsed = parseJobThreadTitle(title)
@@ -482,6 +501,7 @@ fun JsonObject.toSessionRow(nowSeconds: Double = System.currentTimeMillis() / 10
     // A oneshot/CLI run leaves ended_at NULL forever; the last activity is what says a job is done.
     val lastActivityAt = double("last_activity_at").takeIf { it > 0.0 }
     val isJob = parsed?.job != null || source.lowercase() in SessionRow.JOB_SOURCES
+    val status = jobStatusFor(title, lastText, endedAt, lastActivityAt, nowSeconds)
     return SessionRow(
         id = str("id"),
         title = title,
@@ -494,7 +514,23 @@ fun JsonObject.toSessionRow(nowSeconds: Double = System.currentTimeMillis() / 10
         jobName = parsed?.job,
         threadName = parsed?.thread,
         engine = parsed?.engine,
-        running = isJob && endedAt == null && SessionRow.isActive(lastActivityAt, nowSeconds),
+        running = when (status) {
+            JobStatus.RUNNING -> true
+            JobStatus.DONE, JobStatus.NEEDS_DECISION -> false
+            null -> isJob && endedAt == null && SessionRow.isActive(lastActivityAt, nowSeconds)
+        },
+        jobStatus = status,
+        lastMessageText = lastText,
+    )
+}
+
+/** The row with its last message read, and its `[opencode]` status re-decided from it. */
+fun SessionRow.withLastMessageText(lastText: String, nowSeconds: Double): SessionRow {
+    val status = jobStatusFor(title, lastText, endedAt, lastActivityAt, nowSeconds) ?: return this
+    return copy(
+        jobStatus = status,
+        running = status == JobStatus.RUNNING,
+        lastMessageText = lastText,
     )
 }
 

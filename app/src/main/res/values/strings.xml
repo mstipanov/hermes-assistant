@@ -697,9 +697,11 @@
     <string name="install_bundle_no_server">Set the server URL under Connection first.</string>
     <string name="install_bundle_size">Bundle %1$s · message %2$d KB (%3$d bytes)</string>
     <string name="install_bundle_confirm_title">Postavi na ovaj Hermes?</string>
-    <string name="install_bundle_confirm_body">This sends one message to the current session and writes these files into the connected Hermes (paths are on the server; ~ is the server user\'s home):\n\n• ~/.hermes/bin/hermes-job — job wrapper, executable\n• ~/.hermes/skills/autonomous-ai-agents/long-jobs/SKILL.md — the long-jobs skill\n• ~/.config/opencode/plugins/hermes-job-bridge.js — OpenCode bridge\n• ~/.hermes/patches/session-list-ended-at.patch — optional, applied only with consent\n• ~/.hermes/state/jobs/config.json — engine hermes / dev_engine opencode, only if missing\n\nThe agent runs the bundled install and reports its checks. It may ask before applying the patch. The message is placed in the conversation so you can watch it.</string>
+    <string name="install_bundle_confirm_body">Ovo šalje jednu poruku u trenutni razgovor i upisuje ove datoteke u povezani Hermes. Putanje su na serveru, a ~ je dom korisnika servera:\n\n• ~/.hermes/bin/hermes-job — omotač koji pokreće i prati dugotrajne zadatke.\n• ~/.hermes/skills/autonomous-ai-agents/long-jobs/SKILL.md — vještina koja objašnjava agentu kako ih vodi.\n• ~/.config/opencode/plugins/hermes-job-bridge.js — most koji javlja stanje OpenCode sesije.\n• ~/.hermes/patches/session-list-ended-at.patch — zakrpa koja popravlja završetak sesija u popisu; primjenjuje se samo uz pristanak.\n• ~/.hermes/state/jobs/config.json — odabir motora (hermes za zadatke, opencode za razvoj), samo ako datoteka još ne postoji.\n\nInstalacija se poništava brisanjem tih datoteka. Samo zakrpa dira postojeći Hermes kod; sve ostalo su nove datoteke.\n\nAgent pokreće priloženu instalaciju i javlja provjere; poruka ostaje u razgovoru pa možeš gledati tijek.</string>
+    <string name="install_bundle_source">dolazi uz app %1$s</string>
     <string name="install_bundle_too_large">The message would be %1$d KB (%2$d bytes), over the %3$d KB limit. Nothing was sent.</string>
     <string name="install_bundle_failed">The bundle is not readable in this build: %1$s. Nothing was sent.</string>
-    <string name="install_bundle_send">Send</string>
+    <string name="install_bundle_install">Instaliraj</string>
+    <string name="install_bundle_cancel">Odustani</string>
     <string name="install_bundle_sent">Sent the job bundle (%1$d bytes). Watch the conversation.</string>
 </resources>

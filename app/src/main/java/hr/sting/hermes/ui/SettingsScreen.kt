@@ -667,6 +667,14 @@ fun SettingsScreen(
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
+                                            Text(
+                                                stringResource(
+                                                    R.string.install_bundle_source,
+                                                    BuildConfig.VERSION_NAME,
+                                                ),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
                                         }
 
                                         is BootstrapPlan.TooLarge -> {
@@ -705,12 +713,12 @@ fun SettingsScreen(
                                         onInstallBootstrap(draft.serverUrl)
                                     },
                                 ) {
-                                    Text(stringResource(R.string.install_bundle_send))
+                                    Text(stringResource(R.string.install_bundle_install))
                                 }
                             },
                             dismissButton = {
                                 TextButton(onClick = { showConfirm = false }) {
-                                    Text(stringResource(R.string.cancel))
+                                    Text(stringResource(R.string.install_bundle_cancel))
                                 }
                             },
                         )

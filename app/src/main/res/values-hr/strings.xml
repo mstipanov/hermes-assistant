@@ -695,9 +695,11 @@
     <string name="install_bundle_no_server">Prvo upiši adresu servera u Povezivanju.</string>
     <string name="install_bundle_size">Paket %1$s · poruka %2$d KB (%3$d bajtova)</string>
     <string name="install_bundle_confirm_title">Postavi na ovaj Hermes?</string>
-    <string name="install_bundle_confirm_body">Ovo šalje jednu poruku u trenutni razgovor i upisuje ove datoteke u povezani Hermes (putanje su na serveru; ~ je dom korisnika servera):\n\n• ~/.hermes/bin/hermes-job — omotač zadataka, izvršan\n• ~/.hermes/skills/autonomous-ai-agents/long-jobs/SKILL.md — vještina dugih zadataka\n• ~/.config/opencode/plugins/hermes-job-bridge.js — OpenCode most\n• ~/.hermes/patches/session-list-ended-at.patch — neobavezno, primjenjuje se samo uz pristanak\n• ~/.hermes/state/jobs/config.json — engine hermes / dev_engine opencode, samo ako ne postoji\n\nAgent pokreće priloženu instalaciju i javlja provjere. Može pitati prije primjene zakrpe. Poruka ostaje u razgovoru pa možeš gledati instalaciju.</string>
+    <string name="install_bundle_confirm_body">Ovo šalje jednu poruku u trenutni razgovor i upisuje ove datoteke u povezani Hermes. Putanje su na serveru, a ~ je dom korisnika servera:\n\n• ~/.hermes/bin/hermes-job — omotač koji pokreće i prati dugotrajne zadatke.\n• ~/.hermes/skills/autonomous-ai-agents/long-jobs/SKILL.md — vještina koja objašnjava agentu kako ih vodi.\n• ~/.config/opencode/plugins/hermes-job-bridge.js — most koji javlja stanje OpenCode sesije.\n• ~/.hermes/patches/session-list-ended-at.patch — zakrpa koja popravlja završetak sesija u popisu; primjenjuje se samo uz pristanak.\n• ~/.hermes/state/jobs/config.json — odabir motora (hermes za zadatke, opencode za razvoj), samo ako datoteka još ne postoji.\n\nInstalacija se poništava brisanjem tih datoteka. Samo zakrpa dira postojeći Hermes kod; sve ostalo su nove datoteke.\n\nAgent pokreće priloženu instalaciju i javlja provjere; poruka ostaje u razgovoru pa možeš gledati tijek.</string>
+    <string name="install_bundle_source">dolazi uz app %1$s</string>
     <string name="install_bundle_too_large">Poruka bi imala %1$d KB (%2$d bajtova), više od granice od %3$d KB. Ništa nije poslano.</string>
     <string name="install_bundle_failed">Paket nije čitljiv u ovoj verziji: %1$s. Ništa nije poslano.</string>
-    <string name="install_bundle_send">Pošalji</string>
+    <string name="install_bundle_install">Instaliraj</string>
+    <string name="install_bundle_cancel">Odustani</string>
     <string name="install_bundle_sent">Paket zadataka poslan (%1$d bajtova). Gledaj razgovor.</string>
 </resources>
