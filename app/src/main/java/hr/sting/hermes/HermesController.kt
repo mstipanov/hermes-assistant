@@ -33,6 +33,8 @@ import hr.sting.hermes.data.HermesUiState
 import hr.sting.hermes.data.LinkState
 import hr.sting.hermes.data.MessageRole
 import hr.sting.hermes.data.PendingAttachment
+import hr.sting.hermes.data.PermissionPrompt
+import hr.sting.hermes.data.PermissionRequestEvent
 import hr.sting.hermes.data.QueuedMessage
 import hr.sting.hermes.data.SessionRow
 import hr.sting.hermes.data.ThreadState
@@ -64,6 +66,7 @@ import hr.sting.hermes.device.FileInbox
 import hr.sting.hermes.device.FileNotifier
 import hr.sting.hermes.device.IncomingFile
 import hr.sting.hermes.device.JobNotifier
+import hr.sting.hermes.device.SystemPermissions
 import hr.sting.hermes.voice.AudioRecorder
 import androidx.core.content.ContextCompat
 import hr.sting.hermes.voice.AndroidSttRecognizer
@@ -175,6 +178,25 @@ class HermesController(private val app: Application) {
     private var manualRestartJob: Job? = null
     private var manualRestartDelay = 250L
     private var deviceConfirmJob: Job? = null
+
+    /**
+     * Set by MainActivity: the controller cannot call
+     * `shouldShowRequestPermissionRationale`, and that answer is what decides between
+     * "Android will ask now" and "Android blocked it — open the settings".
+     */
+    var shouldShowRationale: ((String) -> Boolean)? = null
+
+    /** A device action held open while the user grants the permission it needs. */
+    private var parkedAction: ParkedAction? = null
+    private var permissionTimeoutJob: Job? = null
+    private var permissionRequestSeq = 0L
+
+    private data class ParkedAction(
+        val frameId: String,
+        val params: JsonObject,
+        /** Any one of these being granted lets the action run (fine OR coarse location). */
+        val gate: List<String>,
+    )
 
     private var autoListenJob: Job? = null
     private var awaitingAutoListen = false
@@ -478,9 +500,12 @@ class HermesController(private val app: Application) {
         stopJobPoll()
         deviceConfirmJob?.cancel()
         deviceConfirmJob = null
+        permissionTimeoutJob?.cancel()
+        permissionTimeoutJob = null
+        parkedAction = null
         rpc?.stop()
         rpc = null
-        _ui.update { it.copy(deviceConfirm = null) }
+        _ui.update { it.copy(deviceConfirm = null, permissionPrompt = null, permissionRequest = null) }
     }
 
     fun disconnect() {
@@ -2907,10 +2932,29 @@ class HermesController(private val app: Application) {
         return
     }
 
-    private fun executeDeviceAction(frameId: String, params: JsonObject) {
+    /**
+     * Runs the action and turns Android's "this needs a permission" answer into a card
+     * instead of a dead text hint. The frame stays open while the user answers, so a
+     * grant re-runs the action once and the agent gets the real result.
+     *
+     * [retry] is true for that single re-run: a second permission failure is reported,
+     * never turned into another card.
+     */
+    private fun executeDeviceAction(frameId: String, params: JsonObject, retry: Boolean = false) {
         scope.launch {
             val result = DeviceActions.execute(app, params)
             AppLog.add("device.action -> ${result.str("ok")}")
+            val needed = result.str("need_permission").trim()
+            val askable = !retry &&
+                parkedAction == null &&
+                !result.bool("ok") &&
+                needed.isNotBlank() &&
+                SystemPermissions.isRuntime(needed) &&
+                !SystemPermissions.isGranted(app, needed)
+            if (askable) {
+                parkForPermission(frameId, params, result, needed)
+                return@launch
+            }
             rpc?.respond(frameId, result)
         }
     }
@@ -2928,6 +2972,154 @@ class HermesController(private val app: Application) {
             return
         }
         executeDeviceAction(prompt.frameId, prompt.params)
+    }
+
+    // ── Android permissions ───────────────────────────────────────────────
+
+    /**
+     * Asks MainActivity to run the system prompt for [permissions]. Several permissions
+     * are asked one after another; the answer comes back through [onPermissionsResult].
+     * The Settings screen uses this too, so a grant never needs a trip to Android Settings.
+     */
+    fun requestPermissions(permissions: List<String>) {
+        val missing = permissions
+            .filter { SystemPermissions.isRuntime(it) && !SystemPermissions.isGranted(app, it) }
+            .distinct()
+        if (missing.isEmpty()) return
+        permissionRequestSeq += 1
+        val id = permissionRequestSeq
+        _ui.update { it.copy(permissionRequest = PermissionRequestEvent(id, missing)) }
+    }
+
+    /** The launcher is done (or the activity came back); apply what the user answered. */
+    fun onPermissionsResult(requestId: Long, results: Map<String, Boolean>) {
+        val request = _ui.value.permissionRequest
+        if (request == null || request.id != requestId) return
+        _ui.update { it.copy(permissionRequest = null) }
+        SystemPermissions.rememberAsked(app, results.keys)
+
+        val parked = parkedAction
+        if (parked == null) {
+            updatePromptBlocked()
+            return
+        }
+        if (SystemPermissions.anyGranted(app, parked.gate)) {
+            parkedAction = null
+            permissionTimeoutJob?.cancel()
+            permissionTimeoutJob = null
+            _ui.update { it.copy(permissionPrompt = null) }
+            // One retry only, and it reports its own result either way.
+            executeDeviceAction(parked.frameId, parked.params, retry = true)
+            return
+        }
+        updatePromptBlocked()
+    }
+
+    /**
+     * Called from `onResume`: the user may have granted the permission on a system page
+     * (the prompt, or the app's settings when Android refuses to ask again).
+     */
+    fun onActivityResumed() {
+        val parked = parkedAction
+        if (parked != null) {
+            if (SystemPermissions.anyGranted(app, parked.gate)) {
+                parkedAction = null
+                permissionTimeoutJob?.cancel()
+                permissionTimeoutJob = null
+                _ui.update { it.copy(permissionPrompt = null) }
+                executeDeviceAction(parked.frameId, parked.params, retry = true)
+            } else {
+                updatePromptBlocked()
+            }
+            return
+        }
+        val prompt = _ui.value.permissionPrompt ?: return
+        if (SystemPermissions.anyGranted(app, prompt.permissions)) {
+            _ui.update {
+                it.copy(
+                    permissionPrompt = null,
+                    notice = app.getString(R.string.permission_granted_notice, prompt.permissionName),
+                )
+            }
+        } else {
+            updatePromptBlocked()
+        }
+    }
+
+    /** "Ne sad": the agent is told the action did not run, and the card goes away. */
+    fun dismissPermissionPrompt() {
+        val prompt = _ui.value.permissionPrompt
+        val parked = parkedAction
+        parkedAction = null
+        permissionTimeoutJob?.cancel()
+        permissionTimeoutJob = null
+        _ui.update { it.copy(permissionPrompt = null) }
+        if (parked != null) {
+            rpc?.respond(
+                parked.frameId,
+                jsonObject(
+                    "ok" to false,
+                    "error" to app.getString(
+                        R.string.permission_denied_action,
+                        prompt?.permissionName ?: app.getString(R.string.permission_fallback_name),
+                    ),
+                ),
+            )
+        }
+    }
+
+    private fun parkForPermission(
+        frameId: String,
+        params: JsonObject,
+        result: JsonObject,
+        permission: String,
+    ) {
+        val entry = SystemPermissions.entryFor(permission)
+        val blocked = entry != null &&
+            SystemPermissions.wasAsked(app, permission) &&
+            shouldShowRationale?.invoke(permission) == false
+        _ui.update {
+            it.copy(
+                permissionPrompt = PermissionPrompt(
+                    permissionName = SystemPermissions.label(app, permission),
+                    purpose = SystemPermissions.purpose(app, permission),
+                    permissions = entry?.permissions ?: listOf(permission),
+                    blocked = blocked,
+                ),
+            )
+        }
+        if (blocked) {
+            // Android will not show its dialog again: answer now and leave the card as a
+            // pointer to the app's settings page, where the switch actually lives.
+            rpc?.respond(frameId, result)
+            return
+        }
+        parkedAction = ParkedAction(frameId, params, entry?.permissions ?: listOf(permission))
+        permissionTimeoutJob?.cancel()
+        permissionTimeoutJob = scope.launch {
+            delay(PERMISSION_WAIT_MS)
+            val parked = parkedAction ?: return@launch
+            parkedAction = null
+            _ui.update {
+                it.copy(
+                    permissionPrompt = null,
+                    notice = app.getString(R.string.permission_action_expired),
+                )
+            }
+            rpc?.respond(parked.frameId, result)
+        }
+    }
+
+    /** Keeps the card's wording honest after a deny, a "don't ask again" or a settings trip. */
+    private fun updatePromptBlocked() {
+        val prompt = _ui.value.permissionPrompt ?: return
+        if (SystemPermissions.anyGranted(app, prompt.permissions)) return
+        val permission = prompt.permissions.firstOrNull() ?: return
+        val blocked = SystemPermissions.wasAsked(app, permission) &&
+            shouldShowRationale?.invoke(permission) == false
+        if (blocked != prompt.blocked) {
+            _ui.update { it.copy(permissionPrompt = prompt.copy(blocked = blocked)) }
+        }
     }
 
     private fun describeDeviceAction(params: JsonObject): String {
@@ -3557,6 +3749,12 @@ class HermesController(private val app: Application) {
 
         /** How many messages one page of the REST transcript holds. */
         const val HISTORY_PAGE_SIZE = 50
+
+        /**
+         * The gateway's `device.action` waits 35 s; hold the frame a little less so the
+         * agent gets the permission answer rather than its own timeout.
+         */
+        const val PERMISSION_WAIT_MS = 30_000L
     }
 
     fun shutdown() {

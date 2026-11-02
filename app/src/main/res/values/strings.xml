@@ -380,7 +380,7 @@
     <string name="alarm_set">The alarm is set for %1$s.</string>
     <string name="contacts_permission_needed_short">Contacts permission is needed for a contact.</string>
     <string name="sms_opened">I opened an SMS message — confirm sending.</string>
-    <string name="permission_hint">Open Hermes → Settings → Action permissions and allow access.</string>
+    <string name="permission_hint">Open Hermes → Settings → Action permissions → System permissions and allow it there.</string>
 
     <!-- Files -->
     <string name="server_returned_no_file">The server did not return a file.</string>
@@ -450,19 +450,65 @@
     <string name="too_many_attempts">Too many login attempts. Wait a minute.</string>
     <string name="http_error">HTTP %1$d</string>
 
+    <!-- System permissions -->
+    <string name="access_section">System permissions</string>
+    <string name="access_section_desc">What Hermes may use on the phone and its live state. Fix it here before an action fails.</string>
+    <string name="access_runtime_section">App permissions</string>
+    <string name="access_special_section">Special access</string>
+    <string name="access_not_granted">Not allowed</string>
+    <string name="access_granted">Granted</string>
+    <string name="access_grant">Allow</string>
+    <string name="access_open_settings">Open settings</string>
+    <string name="access_used_by">Used by: %1$s</string>
+    <string name="perm_contacts">Contacts</string>
+    <string name="perm_contacts_purpose">Look up contacts by name.</string>
+    <string name="perm_phone">Phone calls</string>
+    <string name="perm_phone_purpose">Place a call without opening the dialer.</string>
+    <string name="perm_sms_send">Sending SMS</string>
+    <string name="perm_sms_send_purpose">Send a text message.</string>
+    <string name="perm_sms_read">Reading SMS</string>
+    <string name="perm_sms_read_purpose">Read recent messages.</string>
+    <string name="perm_calendar_read">Reading the calendar</string>
+    <string name="perm_calendar_read_purpose">Read events.</string>
+    <string name="perm_calendar_write">Writing to the calendar</string>
+    <string name="perm_calendar_write_purpose">Add events.</string>
+    <string name="perm_location">Location</string>
+    <string name="perm_location_purpose">Report where the phone is.</string>
+    <string name="perm_mic">Microphone</string>
+    <string name="perm_mic_purpose">Voice input and “Hey Hermes”.</string>
+    <string name="perm_notifications">Notifications</string>
+    <string name="perm_notifications_purpose">Job and approval notifications.</string>
+    <string name="access_overlay">Display over other apps</string>
+    <string name="access_overlay_purpose">Show Hermes on top of other apps.</string>
+    <string name="access_accessibility">Accessibility service</string>
+    <string name="access_accessibility_purpose">Hermes has no accessibility service yet; this is the page where it would be enabled.</string>
+    <string name="access_notifications">Notification access</string>
+    <string name="access_notifications_purpose">Read incoming notifications.</string>
+    <string name="access_dnd">Do Not Disturb access</string>
+    <string name="access_dnd_purpose">Turn Do Not Disturb and the ringer on or off.</string>
+    <string name="access_write_settings">System settings access</string>
+    <string name="access_write_settings_purpose">Change screen brightness.</string>
+    <string name="access_all_files">All files access</string>
+    <string name="access_all_files_purpose">Save and open files outside Downloads.</string>
+    <string name="access_usage">Usage access</string>
+    <string name="access_usage_purpose">See which app is in the foreground.</string>
+    <string name="permission_card_title">%1$s permission</string>
+    <string name="permission_card_first_time">Android will ask now — allow it so Hermes can continue.</string>
+    <string name="permission_card_blocked">Android blocked this — allow it in settings.</string>
+    <string name="permission_card_grant">Allow</string>
+    <string name="permission_card_open_settings">Open settings</string>
+    <string name="permission_card_later">Not now</string>
+    <string name="permission_denied_action">The action did not run: the %1$s permission is missing.</string>
+    <string name="permission_granted_notice">%1$s is now allowed.</string>
+    <string name="permission_action_expired">The action was not repeated because the permission was not granted in time. Say it again.</string>
+    <string name="permission_fallback_name">Android permission</string>
+
     <!-- Device action permissions -->
     <string name="action_permissions_title">Action permissions</string>
     <string name="action_permissions_entry">Action permissions (Allow / Confirm / Deny)</string>
     <string name="action_permissions_matrix_desc">Choose for every action whether Hermes may do it silently (Allow), only after you approve it (Confirm), or never (Deny). Sensitive actions ask by default.</string>
     <string name="action_policy_section">Per action</string>
     <string name="action_permissions_note">Android may still show its own permission prompt or approval — calls, SMS, location, screen capture and notifications cannot be granted silently.</string>
-    <string name="access_section">Android access</string>
-    <string name="access_runtime">App permissions (contacts, phone, SMS, calendar, location)</string>
-    <string name="access_notifications">Notification access</string>
-    <string name="access_dnd">Do Not Disturb access</string>
-    <string name="access_write_settings">System settings access (brightness)</string>
-    <string name="access_grant">Grant</string>
-    <string name="access_granted">Granted</string>
     <string name="policy_allow">Allow</string>
     <string name="policy_confirm">Confirm</string>
     <string name="policy_deny">Deny</string>

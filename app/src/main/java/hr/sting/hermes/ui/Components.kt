@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.InsertDriveFile
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
@@ -83,6 +84,7 @@ import hr.sting.hermes.data.DeviceActionPrompt
 import hr.sting.hermes.data.FileTransfer
 import hr.sting.hermes.data.FileTransferState
 import hr.sting.hermes.data.MessageRole
+import hr.sting.hermes.data.PermissionPrompt
 import hr.sting.hermes.data.SessionRow
 import java.util.Date
 import java.util.Locale
@@ -636,6 +638,83 @@ fun DeviceActionCard(
                 Button(onClick = onAllow) { Text(stringResource(R.string.allow)) }
                 TextButton(onClick = onDeny) {
                     Text(stringResource(R.string.deny), color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Android's own dialog is the only way to grant a runtime permission, so this card stays
+ * small: the human name, what it is for, and one button that fires the system prompt.
+ * When Android refuses to ask again the same button opens the app's settings page, and the
+ * wording says so — a button that silently does nothing is worse than no button.
+ */
+@Composable
+fun PermissionCard(
+    prompt: PermissionPrompt,
+    modifier: Modifier = Modifier,
+    onGrant: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        shape = RoundedCornerShape(16.dp),
+        shadowElevation = 8.dp,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Filled.Lock,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    stringResource(R.string.permission_card_title, prompt.permissionName),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+            }
+            Text(
+                prompt.purpose,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+            Text(
+                stringResource(
+                    if (prompt.blocked) {
+                        R.string.permission_card_blocked
+                    } else {
+                        R.string.permission_card_first_time
+                    },
+                ),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(top = 10.dp),
+            ) {
+                Button(onClick = if (prompt.blocked) onOpenSettings else onGrant) {
+                    Text(
+                        stringResource(
+                            if (prompt.blocked) {
+                                R.string.permission_card_open_settings
+                            } else {
+                                R.string.permission_card_grant
+                            },
+                        ),
+                    )
+                }
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.permission_card_later))
                 }
             }
         }

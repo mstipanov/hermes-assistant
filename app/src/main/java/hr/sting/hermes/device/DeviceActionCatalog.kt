@@ -25,11 +25,18 @@ enum class ActionPolicy(val wire: String) {
     }
 }
 
-/** Android access that cannot be granted with a normal runtime prompt. */
+/**
+ * Android access that cannot be granted with a normal runtime prompt. Each one has
+ * exactly one system page that grants it — see [SystemPermissions.intentFor].
+ */
 enum class SpecialAccess {
     WRITE_SETTINGS,
     DO_NOT_DISTURB,
     NOTIFICATIONS,
+    DISPLAY_OVER_OTHER_APPS,
+    ACCESSIBILITY,
+    ALL_FILES,
+    USAGE_ACCESS,
 }
 
 data class DeviceActionSpec(

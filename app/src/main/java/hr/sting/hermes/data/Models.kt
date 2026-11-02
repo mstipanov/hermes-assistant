@@ -254,6 +254,30 @@ data class DeviceActionPrompt(
     val params: JsonObject,
 )
 
+/**
+ * A device action parked because Android has not granted a runtime permission.
+ * "Allow" asks for the permission; granting it re-runs the action once.
+ */
+data class PermissionPrompt(
+    /** Human name of the permission, e.g. "Kontakti" — never the android.permission.* id. */
+    val permissionName: String,
+    /** What the app needs it for, shown under the name. */
+    val purpose: String,
+    /** Permissions requested together (fine + coarse location are one ask). */
+    val permissions: List<String>,
+    /** Android will no longer show its prompt: the grant has to happen in app settings. */
+    val blocked: Boolean = false,
+)
+
+/**
+ * MainActivity owns the only `RequestPermission` launcher; a screen asks the
+ * controller, which publishes this event and asks the permissions in sequence.
+ */
+data class PermissionRequestEvent(
+    val id: Long,
+    val permissions: List<String>,
+)
+
 data class UpdateInfo(
     val versionName: String,
     val versionCode: Int,
@@ -345,6 +369,10 @@ data class HermesUiState(
     val approval: ApprovalPrompt? = null,
     val clarify: ClarifyPrompt? = null,
     val deviceConfirm: DeviceActionPrompt? = null,
+    /** The card that asks for a missing Android permission and re-runs the action on grant. */
+    val permissionPrompt: PermissionPrompt? = null,
+    /** Set for MainActivity's RequestPermission launcher; cleared when the answer is in. */
+    val permissionRequest: PermissionRequestEvent? = null,
     val error: String? = null,
     val notice: String? = null,
     val onboardingBusy: Boolean = false,

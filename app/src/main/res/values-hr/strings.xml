@@ -383,7 +383,7 @@
     <string name="alarm_set">Alarm je postavljen za %1$s.</string>
     <string name="contacts_permission_needed_short">Za kontakt treba dozvola za kontakte.</string>
     <string name="sms_opened">Otvarao sam SMS poruku — potvrdi slanje.</string>
-    <string name="permission_hint">Otvori Hermes → Postavke → Dozvole za akcije i dopusti pristup.</string>
+    <string name="permission_hint">Otvori Hermes → Postavke → Dozvole za akcije → Dozvole sustava i dopusti tamo.</string>
 
     <!-- Files -->
     <string name="server_returned_no_file">Server nije vratio datoteku.</string>
@@ -453,19 +453,65 @@
     <string name="too_many_attempts">Previše pokušaja prijave. Pričekaj minutu.</string>
     <string name="http_error">HTTP %1$d</string>
 
+    <!-- System permissions -->
+    <string name="access_section">Dozvole sustava</string>
+    <string name="access_section_desc">Što Hermes smije koristiti na telefonu i u kojem je stanju. Riješi to ovdje prije nego akcija padne.</string>
+    <string name="access_runtime_section">Dozvole aplikacije</string>
+    <string name="access_special_section">Poseban pristup</string>
+    <string name="access_not_granted">Nije dopušteno</string>
+    <string name="access_granted">Dopušteno</string>
+    <string name="access_grant">Dopusti</string>
+    <string name="access_open_settings">Otvori postavke</string>
+    <string name="access_used_by">Koriste ih: %1$s</string>
+    <string name="perm_contacts">Kontakti</string>
+    <string name="perm_contacts_purpose">Za pronalaženje kontakata po imenu.</string>
+    <string name="perm_phone">Telefonski pozivi</string>
+    <string name="perm_phone_purpose">Za poziv bez otvaranja dialera.</string>
+    <string name="perm_sms_send">Slanje SMS-a</string>
+    <string name="perm_sms_send_purpose">Za slanje SMS poruke.</string>
+    <string name="perm_sms_read">Čitanje SMS-a</string>
+    <string name="perm_sms_read_purpose">Za čitanje zadnjih poruka.</string>
+    <string name="perm_calendar_read">Čitanje kalendara</string>
+    <string name="perm_calendar_read_purpose">Za čitanje događaja.</string>
+    <string name="perm_calendar_write">Pisanje u kalendar</string>
+    <string name="perm_calendar_write_purpose">Za dodavanje događaja.</string>
+    <string name="perm_location">Lokacija</string>
+    <string name="perm_location_purpose">Za javljanje gdje je telefon.</string>
+    <string name="perm_mic">Mikrofon</string>
+    <string name="perm_mic_purpose">Za glasovni unos i „Hey Hermes”.</string>
+    <string name="perm_notifications">Obavijesti</string>
+    <string name="perm_notifications_purpose">Za obavijesti o zadacima i odobrenjima.</string>
+    <string name="access_overlay">Prikaz preko drugih aplikacija</string>
+    <string name="access_overlay_purpose">Za prikaz Hermesa iznad drugih aplikacija.</string>
+    <string name="access_accessibility">Servis pristupačnosti</string>
+    <string name="access_accessibility_purpose">Hermes zasad nema servis pristupačnosti; ovdje bi se uključio.</string>
+    <string name="access_notifications">Pristup notifikacijama</string>
+    <string name="access_notifications_purpose">Za čitanje dolaznih notifikacija.</string>
+    <string name="access_dnd">Pristup za Ne uznemiravaj</string>
+    <string name="access_dnd_purpose">Za uključivanje Ne uznemiravaj i tihog zvona.</string>
+    <string name="access_write_settings">Pristup sistemskim postavkama</string>
+    <string name="access_write_settings_purpose">Za promjenu svjetline ekrana.</string>
+    <string name="access_all_files">Pristup svim datotekama</string>
+    <string name="access_all_files_purpose">Za spremanje i otvaranje datoteka izvan Preuzimanja.</string>
+    <string name="access_usage">Pristup podacima o korištenju</string>
+    <string name="access_usage_purpose">Za provjeru koja je aplikacija u prvom planu.</string>
+    <string name="permission_card_title">Dozvola: %1$s</string>
+    <string name="permission_card_first_time">Android će te sad pitati — dopusti da Hermes nastavi.</string>
+    <string name="permission_card_blocked">Android je ovo blokirao — dopusti u postavkama.</string>
+    <string name="permission_card_grant">Dopusti</string>
+    <string name="permission_card_open_settings">Otvori postavke</string>
+    <string name="permission_card_later">Ne sad</string>
+    <string name="permission_denied_action">Akcija nije izvršena: nedostaje dozvola „%1$s”.</string>
+    <string name="permission_granted_notice">Dopušteno: %1$s.</string>
+    <string name="permission_action_expired">Akcija nije ponovljena jer dozvola nije dana na vrijeme. Reci ponovno.</string>
+    <string name="permission_fallback_name">Android dozvola</string>
+
     <!-- Device action permissions -->
     <string name="action_permissions_title">Dozvole za akcije</string>
     <string name="action_permissions_entry">Dozvole za akcije (Dozvoli / Pitaj / Odbij)</string>
     <string name="action_permissions_matrix_desc">Za svaku akciju odaberi smije li je Hermes raditi tiho (Dozvoli), samo nakon tvoje potvrde (Pitaj) ili nikako (Odbij). Osjetljive akcije po defaultu pitaju.</string>
     <string name="action_policy_section">Po akciji</string>
     <string name="action_permissions_note">Android i dalje može prikazati svoju dozvolu ili potvrdu — pozivi, SMS, lokacija, snimanje ekrana i notifikacije ne mogu se odobriti tiho.</string>
-    <string name="access_section">Pristup na Androidu</string>
-    <string name="access_runtime">Dozvole aplikacije (kontakti, telefon, SMS, kalendar, lokacija)</string>
-    <string name="access_notifications">Pristup notifikacijama</string>
-    <string name="access_dnd">Pristup za Ne uznemiravaj</string>
-    <string name="access_write_settings">Pristup sistemskim postavkama (svjetlina)</string>
-    <string name="access_grant">Dodijeli</string>
-    <string name="access_granted">Dodijeljeno</string>
     <string name="policy_allow">Dozvoli</string>
     <string name="policy_confirm">Pitaj</string>
     <string name="policy_deny">Odbij</string>
