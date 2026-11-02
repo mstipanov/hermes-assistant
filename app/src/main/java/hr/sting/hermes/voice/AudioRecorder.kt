@@ -26,6 +26,19 @@ class AudioRecorder(private val context: Context) {
     private val _amplitude = MutableStateFlow(0f)
     val amplitude: StateFlow<Float> = _amplitude.asStateFlow()
 
+    /**
+     * Publishes the level for the orb and, as a whole percentage, for the microphone readout in
+     * Settings → Voice. Updating only on a percent change keeps the diagnostics screen from
+     * recomposing on every audio frame.
+     */
+    private fun publishLevel(level: Float) {
+        _amplitude.value = level
+        val percent = (level * 100f).toInt().coerceIn(0, 100)
+        if (VoiceDiagnostics.state.value.micLevel != percent) {
+            VoiceDiagnostics.update { it.copy(micLevel = percent) }
+        }
+    }
+
     @Volatile private var cancelled = false
     @Volatile private var stopRequested = false
     private var activeRecord: AudioRecord? = null
@@ -96,7 +109,7 @@ class AudioRecorder(private val context: Context) {
                 }
                 val rms = sqrt(sum / read)
                 val level = (rms * 8.0).coerceIn(0.0, 1.0).toFloat()
-                _amplitude.value = level
+                publishLevel(level)
                 val now = System.currentTimeMillis()
                 val elapsed = now - start
                 // Calibrate the noise floor from the first ~400 ms, then require
@@ -130,7 +143,7 @@ class AudioRecorder(private val context: Context) {
             runCatching { record.stop() }
             record.release()
             activeRecord = null
-            _amplitude.value = 0f
+            publishLevel(0f)
         }
         WavCodec.wrapPcm(output.toByteArray(), sampleRate)
     }
@@ -172,13 +185,13 @@ class AudioRecorder(private val context: Context) {
                 output.write(bytes)
                 var peak = 0
                 for (i in 0 until read) peak = maxOf(peak, kotlin.math.abs(buffer[i].toInt()))
-                _amplitude.value = (peak / 32768f).coerceIn(0f, 1f)
+                publishLevel((peak / 32768f).coerceIn(0f, 1f))
             }
         } finally {
             runCatching { record.stop() }
             record.release()
             activeRecord = null
-            _amplitude.value = 0f
+            publishLevel(0f)
         }
         WavCodec.wrapPcm(output.toByteArray(), sampleRate)
     }

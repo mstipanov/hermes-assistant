@@ -14,6 +14,8 @@ data class VoiceDiagState(
     val lastMicTest: String? = null,
     val lastTts: String? = null,
     val lastStt: String? = null,
+    /** Smoothed microphone level, 0–100 %, published by the recorder for Settings → Voice. */
+    val micLevel: Int = 0,
 )
 
 /** Process-wide voice diagnostics surfaced in Settings; never contains audio or credentials. */

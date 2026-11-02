@@ -13,6 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -30,6 +32,8 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shield
@@ -60,15 +64,21 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -80,6 +90,8 @@ import hr.sting.hermes.data.LinkState
 import hr.sting.hermes.util.AppLog
 import hr.sting.hermes.util.AssistantSettings
 import hr.sting.hermes.util.PromptLog
+import hr.sting.hermes.util.SubmittedPrompt
+import hr.sting.hermes.voice.VoiceDiagState
 import hr.sting.hermes.voice.VoiceDiagnostics
 
 private enum class SettingsPage {
@@ -372,307 +384,25 @@ fun SettingsScreen(
                     )
                 }
 
-                SettingsPage.VOICE -> {
-                    Text(
-                        stringResource(R.string.default_view),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = draft.defaultView != "chat",
-                            onClick = {
-                                val updated = draft.copy(defaultView = "voice")
-                                draft = updated
-                                onApplyVoice(updated)
-                            },
-                            label = { Text(stringResource(R.string.audio_only)) },
-                        )
-                        FilterChip(
-                            selected = draft.defaultView == "chat",
-                            onClick = {
-                                val updated = draft.copy(defaultView = "chat")
-                                draft = updated
-                                onApplyVoice(updated)
-                            },
-                            label = { Text(stringResource(R.string.chat)) },
-                        )
-                    }
-                    Text(
-                        stringResource(R.string.audio_only_desc),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
-
-                    Text(
-                        stringResource(R.string.stt_section),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = draft.sttEngine == "google",
-                            onClick = {
-                                val updated = draft.copy(sttEngine = "google")
-                                draft = updated
-                                onApplyVoice(updated)
-                            },
-                            label = { Text(stringResource(R.string.google_fast)) },
-                        )
-                        FilterChip(
-                            selected = draft.sttEngine == "server",
-                            onClick = {
-                                val updated = draft.copy(sttEngine = "server")
-                                draft = updated
-                                onApplyVoice(updated)
-                            },
-                            label = { Text(stringResource(R.string.hermes_server_private)) },
-                        )
-                    }
-                    Text(
-                        stringResource(R.string.stt_desc),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    TextButton(onClick = { AssistantSettings.openVoiceInput(context) }) {
-                        Text(stringResource(R.string.open_speech_settings))
-                    }
-
-                    Text(
-                        stringResource(R.string.capture_section),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = draft.micMode != "manual",
-                            onClick = {
-                                val updated = draft.copy(micMode = "auto")
-                                draft = updated
-                                onApplyVoice(updated)
-                            },
-                            label = { Text(stringResource(R.string.capture_auto)) },
-                        )
-                        FilterChip(
-                            selected = draft.micMode == "manual",
-                            onClick = {
-                                val updated = draft.copy(micMode = "manual")
-                                draft = updated
-                                onApplyVoice(updated)
-                            },
-                            label = { Text(stringResource(R.string.capture_manual)) },
-                        )
-                    }
-                    Text(
-                        stringResource(R.string.capture_desc),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
-
-                    Text(
-                        stringResource(R.string.voice_section),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    ToggleRow(
-                        title = stringResource(R.string.continue_listening),
-                        subtitle = stringResource(R.string.continue_listening_desc),
-                        checked = draft.continuousVoice,
-                        onChange = {
-                            val updated = draft.copy(continuousVoice = it)
-                            draft = updated
-                            onApplyVoice(updated)
-                        },
-                    )
-                    ToggleRow(
-                        title = stringResource(R.string.voice_replies),
-                        subtitle = stringResource(R.string.voice_replies_desc),
-                        checked = draft.ttsEnabled,
-                        onChange = {
-                            val updated = draft.copy(ttsEnabled = it)
-                            draft = updated
-                            onApplyVoice(updated)
-                        },
-                    )
-                    Text(
-                        stringResource(R.string.tts_voice),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = draft.ttsEngine == "android",
-                            onClick = {
-                                val updated = draft.copy(ttsEngine = "android")
-                                draft = updated
-                                onApplyVoice(updated)
-                            },
-                            label = { Text(stringResource(R.string.android_fast)) },
-                        )
-                        FilterChip(
-                            selected = draft.ttsEngine == "hermes",
-                            onClick = {
-                                val updated = draft.copy(ttsEngine = "hermes")
-                                draft = updated
-                                onApplyVoice(updated)
-                            },
-                            label = { Text(stringResource(R.string.hermes_gabrijela)) },
-                        )
-                    }
-                    Text(
-                        stringResource(R.string.tts_desc),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (draft.ttsEngine == "android") {
-                        Text(
-                            stringResource(R.string.phone_voice),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        if (state.androidTtsVoices.isEmpty()) {
-                            Text(
-                                stringResource(R.string.no_voices),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        } else {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        val updated = draft.copy(androidTtsVoice = null)
-                                        draft = updated
-                                        onApplyVoice(updated)
-                                    },
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                RadioButton(
-                                    selected = draft.androidTtsVoice == null,
-                                    onClick = null,
-                                )
-                                Text(stringResource(R.string.default_phone_voice))
-                            }
-                            state.androidTtsVoices.forEach { voice ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            val updated = draft.copy(androidTtsVoice = voice.id)
-                                            draft = updated
-                                            onApplyVoice(updated)
-                                        },
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    RadioButton(
-                                        selected = draft.androidTtsVoice == voice.id,
-                                        onClick = null,
-                                    )
-                                    Text(voice.label)
-                                }
-                            }
-                        }
-                        TextButton(
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(Intent("com.android.settings.TTS_SETTINGS"))
-                                }.onFailure {
-                                    runCatching { context.startActivity(Intent(Settings.ACTION_SETTINGS)) }
-                                }
-                            },
-                        ) {
-                            Text(stringResource(R.string.open_phone_voice_settings))
-                        }
-                    }
-                    ToggleRow(
-                        title = stringResource(R.string.hands_free),
-                        subtitle = stringResource(R.string.hands_free_desc),
-                        checked = draft.handsFree,
-                        onChange = { enabled ->
-                            // Hands-free no longer carries the wake word: turning it off leaves the
-                            // switch on the next row exactly as the user set it.
-                            val updated = draft.copy(handsFree = enabled)
-                            if (!enabled || micGranted()) {
-                                draft = updated
-                                onApplyVoice(updated)
-                            } else {
-                                pendingVoiceToggle = VoiceToggle.HANDS_FREE
-                                micLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                            }
-                        },
-                    )
-                    // The wake word is its own feature — dictation (the mic button, the orb) works
-                    // with it off. Shown whenever the voice service can run at all.
-                    if (state.configured) {
-                        ToggleRow(
-                            title = stringResource(R.string.wake_word_listen),
-                            subtitle = stringResource(R.string.wake_word_listen_desc),
-                            checked = draft.wakeWordEnabled,
-                            onChange = { enabled ->
-                                val updated = draft.copy(wakeWordEnabled = enabled)
-                                if (!enabled || micGranted()) {
-                                    draft = updated
-                                    onApplyVoice(updated)
-                                } else {
-                                    pendingVoiceToggle = VoiceToggle.WAKE_WORD
-                                    micLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                }
-                            },
-                        )
-                    }
-                    ToggleRow(
-                        title = stringResource(R.string.open_listening_mode),
-                        subtitle = stringResource(R.string.open_listening_mode_desc),
-                        checked = draft.listenOnOpen,
-                        onChange = {
-                            val updated = draft.copy(listenOnOpen = it)
-                            draft = updated
-                            onApplyVoice(updated)
-                        },
-                    )
-                    if (micDenied) {
-                        Text(
-                            stringResource(R.string.mic_permission_denied),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
-
-                    Text(
-                        stringResource(R.string.test_voice_section),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = onTestMic, modifier = Modifier.weight(1f)) {
-                            Text(stringResource(R.string.test_microphone))
-                        }
-                        OutlinedButton(onClick = onTestWake, modifier = Modifier.weight(1f)) {
-                            Text(stringResource(R.string.test_wake_word))
-                        }
-                    }
-                    OutlinedButton(onClick = onTestTts, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.test_voice))
-                    }
-                    voiceDiag.lastMicTest?.let {
-                        Text(
-                            stringResource(R.string.stt_test) + ": " + it,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                    voiceDiag.lastTts?.let {
-                        Text(
-                            stringResource(R.string.tts_label) + ": " + it,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                }
+                SettingsPage.VOICE -> VoiceSettingsPage(
+                    state = state,
+                    draft = draft,
+                    voiceDiag = voiceDiag,
+                    micDenied = micDenied,
+                    micGranted = { micGranted() },
+                    onChange = { updated ->
+                        draft = updated
+                        onApplyVoice(updated)
+                    },
+                    onRequestMic = { toggle ->
+                        pendingVoiceToggle = toggle
+                        micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    },
+                    onTestMic = onTestMic,
+                    onTestWake = onTestWake,
+                    onTestTts = onTestTts,
+                    diagnosticsDump = { buildDiagnosticsDump(state, draft, voiceDiag, appLog, promptLog) },
+                )
 
                 SettingsPage.ASSISTANT -> {
                     Text(
@@ -1034,28 +764,9 @@ fun SettingsScreen(
                         )
                     }
                     TextButton(onClick = {
-                        val diagnostics = buildString {
-                            appendLine("server=${draft.serverUrl}")
-                            appendLine("api_token=${if (draft.apiToken.isNotBlank()) "set" else "missing"}")
-                            appendLine("access=${if (draft.accessClientId.isNotBlank() && draft.accessClientSecret.isNotBlank()) "set" else "missing"}")
-                            appendLine("link=${state.link}")
-                            appendLine("account=${state.account}")
-                            appendLine("error=${state.error ?: "-"}")
-                            appendLine("version=${BuildConfig.VERSION_NAME}")
-                            appendLine("tts_enabled=${draft.ttsEnabled}")
-                            appendLine("tts_engine=${draft.ttsEngine}")
-                            appendLine("android_tts_voice=${draft.androidTtsVoice ?: "default"}")
-                            appendLine("default_view=${draft.defaultView}")
-                            appendLine("continuous_voice=${draft.continuousVoice}")
-                            appendLine("mic_mode=${draft.micMode}")
-                            appendLine("voice=$voiceDiag")
-                            appendLine("--- prompts ---")
-                            promptLog.takeLast(PROMPT_LOG_SHOWN)
-                                .forEach { appendLine(PromptLog.line(it)) }
-                            appendLine("--- rpc log ---")
-                            appendLine(appLog.takeLast(30).joinToString("\n"))
-                        }
-                        clipboard.setText(AnnotatedString(diagnostics))
+                        clipboard.setText(
+                            AnnotatedString(buildDiagnosticsDump(state, draft, voiceDiag, appLog, promptLog)),
+                        )
                     }) {
                         Text(stringResource(R.string.copy_diagnostics))
                     }
@@ -1190,22 +901,482 @@ private fun SettingsEntry(
     }
 }
 
+/**
+ * Settings → Voice, grouped instead of one flat list: a live one-line summary, the listening
+ * switches, the assistant voice (TTS), recognition (STT), the view/microphone preferences and a
+ * collapsed test/diagnostics section. Every control still writes the same [AppSettings] field
+ * through [onChange] — the regrouping changed nothing about what a control does.
+ */
+@Composable
+private fun VoiceSettingsPage(
+    state: HermesUiState,
+    draft: AppSettings,
+    voiceDiag: VoiceDiagState,
+    micDenied: Boolean,
+    micGranted: () -> Boolean,
+    onChange: (AppSettings) -> Unit,
+    onRequestMic: (VoiceToggle) -> Unit,
+    onTestMic: () -> Unit,
+    onTestWake: () -> Unit,
+    onTestTts: () -> Unit,
+    diagnosticsDump: () -> String,
+) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    // Tests and the diagnostics dump are noise until something is wrong, so they sit behind one
+    // chevron. The expansion is remembered across rotation and re-composition.
+    var testsExpanded by rememberSaveable { mutableStateOf(false) }
+    val listening = stringResource(
+        if (draft.wakeWordEnabled) R.string.voice_summary_yes else R.string.voice_summary_no,
+    )
+    val voice = when {
+        !draft.ttsEnabled -> stringResource(R.string.voice_summary_off)
+        draft.ttsEngine == "hermes" -> stringResource(R.string.voice_engine_hermes)
+        else -> stringResource(R.string.voice_engine_android)
+    }
+    val recognition = if (draft.sttEngine == "server") {
+        stringResource(R.string.voice_engine_server)
+    } else {
+        stringResource(R.string.voice_engine_google)
+    }
+    // Hands-free and listen-on-open only make sense while the wake word listens. They are greyed
+    // out — never cleared — so switching the wake word back on restores the stored values.
+    val dependentsEnabled = draft.wakeWordEnabled || !state.configured
+
+    // One muted line, no card: the state of the three choices the page is about.
+    Text(
+        stringResource(R.string.voice_summary, listening, voice, recognition),
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+
+    SettingsGroupHeader(stringResource(R.string.voice_group_listening))
+    if (state.configured) {
+        ToggleRow(
+            title = stringResource(R.string.wake_word_listen),
+            subtitle = stringResource(R.string.wake_word_listen_desc),
+            checked = draft.wakeWordEnabled,
+            emphasized = true,
+            onChange = { enabled ->
+                if (!enabled || micGranted()) {
+                    onChange(draft.copy(wakeWordEnabled = enabled))
+                } else {
+                    onRequestMic(VoiceToggle.WAKE_WORD)
+                }
+            },
+        )
+    }
+    ToggleRow(
+        title = stringResource(R.string.hands_free),
+        subtitle = if (dependentsEnabled) {
+            stringResource(R.string.hands_free_desc)
+        } else {
+            stringResource(R.string.voice_requires_wake_word)
+        },
+        checked = draft.handsFree,
+        enabled = dependentsEnabled,
+        onChange = { enabled ->
+            // Hands-free does not carry the wake word: this writes its own field only.
+            if (!enabled || micGranted()) {
+                onChange(draft.copy(handsFree = enabled))
+            } else {
+                onRequestMic(VoiceToggle.HANDS_FREE)
+            }
+        },
+    )
+    ToggleRow(
+        title = stringResource(R.string.open_listening_mode),
+        subtitle = if (dependentsEnabled) {
+            stringResource(R.string.open_listening_mode_desc)
+        } else {
+            stringResource(R.string.voice_requires_wake_word)
+        },
+        checked = draft.listenOnOpen,
+        enabled = dependentsEnabled,
+        onChange = { onChange(draft.copy(listenOnOpen = it)) },
+    )
+    if (micDenied) {
+        Text(
+            stringResource(R.string.mic_permission_denied),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.error,
+        )
+    }
+
+    SettingsGroupHeader(stringResource(R.string.voice_group_tts))
+    ToggleRow(
+        title = stringResource(R.string.voice_replies),
+        subtitle = stringResource(R.string.voice_replies_desc),
+        checked = draft.ttsEnabled,
+        onChange = { onChange(draft.copy(ttsEnabled = it)) },
+    )
+    // With replies off the engine and the voice keep their stored value — dimmed, not reset.
+    Column(modifier = Modifier.alpha(if (draft.ttsEnabled) 1f else 0.45f)) {
+        SettingsSubLabel(stringResource(R.string.tts_voice))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = draft.ttsEngine == "android",
+                onClick = { onChange(draft.copy(ttsEngine = "android")) },
+                enabled = draft.ttsEnabled,
+                label = { Text(stringResource(R.string.android_fast)) },
+            )
+            FilterChip(
+                selected = draft.ttsEngine == "hermes",
+                onClick = { onChange(draft.copy(ttsEngine = "hermes")) },
+                enabled = draft.ttsEnabled,
+                label = { Text(stringResource(R.string.hermes_gabrijela)) },
+            )
+        }
+        Text(
+            stringResource(R.string.tts_desc),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (draft.ttsEngine == "android") {
+            SettingsSubLabel(stringResource(R.string.phone_voice))
+            if (state.androidTtsVoices.isEmpty()) {
+                Text(
+                    stringResource(R.string.no_voices),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                TtsVoiceRow(
+                    label = stringResource(R.string.default_phone_voice),
+                    selected = draft.androidTtsVoice == null,
+                    enabled = draft.ttsEnabled,
+                    onClick = { onChange(draft.copy(androidTtsVoice = null)) },
+                )
+                state.androidTtsVoices.forEach { voiceOption ->
+                    TtsVoiceRow(
+                        label = voiceOption.label,
+                        selected = draft.androidTtsVoice == voiceOption.id,
+                        enabled = draft.ttsEnabled,
+                        onClick = { onChange(draft.copy(androidTtsVoice = voiceOption.id)) },
+                    )
+                }
+            }
+        }
+    }
+    if (draft.ttsEngine == "android") {
+        // A quiet link at the bottom of the group, not a button in the flow.
+        TextButton(
+            onClick = {
+                runCatching {
+                    context.startActivity(Intent("com.android.settings.TTS_SETTINGS"))
+                }.onFailure {
+                    runCatching { context.startActivity(Intent(Settings.ACTION_SETTINGS)) }
+                }
+            },
+            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp),
+        ) {
+            Text(
+                stringResource(R.string.open_phone_voice_settings),
+                style = MaterialTheme.typography.labelLarge,
+            )
+        }
+    }
+
+    SettingsGroupHeader(stringResource(R.string.voice_group_stt))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(
+            selected = draft.sttEngine == "google",
+            onClick = { onChange(draft.copy(sttEngine = "google")) },
+            label = { Text(stringResource(R.string.google_fast)) },
+        )
+        FilterChip(
+            selected = draft.sttEngine == "server",
+            onClick = { onChange(draft.copy(sttEngine = "server")) },
+            label = { Text(stringResource(R.string.hermes_server_private)) },
+        )
+    }
+    Text(
+        stringResource(R.string.stt_desc),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    TextButton(
+        onClick = { AssistantSettings.openVoiceInput(context) },
+        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp),
+    ) {
+        Text(
+            stringResource(R.string.open_speech_settings),
+            style = MaterialTheme.typography.labelLarge,
+        )
+    }
+
+    SettingsGroupHeader(stringResource(R.string.voice_group_view))
+    SettingsSubLabel(stringResource(R.string.default_view))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(
+            selected = draft.defaultView != "chat",
+            onClick = { onChange(draft.copy(defaultView = "voice")) },
+            label = { Text(stringResource(R.string.audio_only)) },
+        )
+        FilterChip(
+            selected = draft.defaultView == "chat",
+            onClick = { onChange(draft.copy(defaultView = "chat")) },
+            label = { Text(stringResource(R.string.chat)) },
+        )
+    }
+    Text(
+        stringResource(R.string.audio_only_desc),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    SettingsSubLabel(stringResource(R.string.capture_section))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(
+            selected = draft.micMode != "manual",
+            onClick = { onChange(draft.copy(micMode = "auto")) },
+            label = { Text(stringResource(R.string.capture_auto)) },
+        )
+        FilterChip(
+            selected = draft.micMode == "manual",
+            onClick = { onChange(draft.copy(micMode = "manual")) },
+            label = { Text(stringResource(R.string.capture_manual)) },
+        )
+    }
+    Text(
+        stringResource(R.string.capture_desc),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    ToggleRow(
+        title = stringResource(R.string.continue_listening),
+        subtitle = stringResource(R.string.continue_listening_desc),
+        checked = draft.continuousVoice,
+        onChange = { onChange(draft.copy(continuousVoice = it)) },
+    )
+
+    // Collapsed by default: the chevron row is the group header and a focusable button.
+    val toggleDescription = stringResource(
+        if (testsExpanded) {
+            R.string.voice_test_diagnostics_collapse
+        } else {
+            R.string.voice_test_diagnostics_expand
+        },
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(role = Role.Button, onClick = { testsExpanded = !testsExpanded })
+            .semantics { contentDescription = toggleDescription }
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                stringResource(R.string.voice_test_diagnostics),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                stringResource(R.string.voice_test_diagnostics_desc),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Icon(
+            if (testsExpanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    if (testsExpanded) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onTestMic, modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.test_microphone))
+                }
+                OutlinedButton(onClick = onTestWake, modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.test_wake_word))
+                }
+            }
+            OutlinedButton(onClick = onTestTts, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.test_voice))
+            }
+            voiceDiag.lastMicTest?.let { result ->
+                DiagnosticLine(stringResource(R.string.stt_test) + ": " + result)
+            }
+            voiceDiag.lastTts?.let { result ->
+                DiagnosticLine(stringResource(R.string.tts_label) + ": " + result)
+            }
+            voiceDiag.lastStt?.let { result ->
+                DiagnosticLine(stringResource(R.string.stt_label) + ": " + result)
+            }
+            DiagnosticLine(stringResource(R.string.voice_mic_level, voiceDiag.micLevel))
+
+            SettingsSubLabel(stringResource(R.string.voice_diagnostics))
+            DiagnosticLine(
+                stringResource(R.string.service) + ": " + if (voiceDiag.serviceRunning) {
+                    stringResource(R.string.running)
+                } else {
+                    stringResource(R.string.not_running)
+                },
+            )
+            DiagnosticLine(
+                stringResource(R.string.wake_word_model) + ": " + if (voiceDiag.kwsReady) {
+                    stringResource(R.string.loaded)
+                } else {
+                    stringResource(R.string.not_loaded)
+                },
+            )
+            DiagnosticLine(
+                stringResource(R.string.microphone) + ": " + if (voiceDiag.micPermission) {
+                    stringResource(R.string.allowed)
+                } else {
+                    stringResource(R.string.not_allowed)
+                },
+            )
+            voiceDiag.lastDetection?.let { detection ->
+                DiagnosticLine(stringResource(R.string.last_detection) + ": " + detection)
+            }
+            voiceDiag.lastError?.let { error ->
+                DiagnosticLine(stringResource(R.string.error) + ": " + error, error = true)
+            }
+            TextButton(
+                onClick = { clipboard.setText(AnnotatedString(diagnosticsDump())) },
+                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp),
+            ) {
+                Text(
+                    stringResource(R.string.copy_diagnostics),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+        }
+    }
+}
+
+/** Group header on the settings pages: the same muted title style, with group-sized space above. */
+@Composable
+private fun SettingsGroupHeader(title: String) {
+    Text(
+        title,
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.padding(top = 8.dp),
+    )
+}
+
+/** Label for one control inside a group (engine, voice, view…), quieter than the group header. */
+@Composable
+private fun SettingsSubLabel(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+/** One radio row of the Android voice picker; the whole row is the target, as before. */
+@Composable
+private fun TtsVoiceRow(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled, role = Role.RadioButton, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = null, enabled = enabled)
+        Text(label, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+/** One line of the diagnostics block: never wraps a card or a row around a plain readout. */
+@Composable
+private fun DiagnosticLine(text: String, error: Boolean = false) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = if (error) {
+            MaterialTheme.colorScheme.error
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        },
+    )
+}
+
+/** The text behind „Copy diagnostics", shared by Settings → Diagnostics and the voice section. */
+private fun buildDiagnosticsDump(
+    state: HermesUiState,
+    draft: AppSettings,
+    voiceDiag: VoiceDiagState,
+    appLog: List<String>,
+    promptLog: List<SubmittedPrompt>,
+): String = buildString {
+    appendLine("server=${draft.serverUrl}")
+    appendLine("api_token=${if (draft.apiToken.isNotBlank()) "set" else "missing"}")
+    appendLine("access=${if (draft.accessClientId.isNotBlank() && draft.accessClientSecret.isNotBlank()) "set" else "missing"}")
+    appendLine("link=${state.link}")
+    appendLine("account=${state.account}")
+    appendLine("error=${state.error ?: "-"}")
+    appendLine("version=${BuildConfig.VERSION_NAME}")
+    appendLine("tts_enabled=${draft.ttsEnabled}")
+    appendLine("tts_engine=${draft.ttsEngine}")
+    appendLine("android_tts_voice=${draft.androidTtsVoice ?: "default"}")
+    appendLine("default_view=${draft.defaultView}")
+    appendLine("continuous_voice=${draft.continuousVoice}")
+    appendLine("mic_mode=${draft.micMode}")
+    appendLine("voice=$voiceDiag")
+    appendLine("--- prompts ---")
+    promptLog.takeLast(PROMPT_LOG_SHOWN)
+        .forEach { appendLine(PromptLog.line(it)) }
+    appendLine("--- rpc log ---")
+    appendLine(appLog.takeLast(30).joinToString("\n"))
+}
+
 @Composable
 private fun ToggleRow(
     title: String,
     subtitle: String,
     checked: Boolean,
     onChange: (Boolean) -> Unit,
+    enabled: Boolean = true,
+    emphasized: Boolean = false,
 ) {
-    Row(modifier = Modifier.fillMaxWidth()) {
+    // toggleable merges the title and the subtitle into the switch node, so TalkBack reads one
+    // label per switch; the alpha is the only "off" cue — a disabled row keeps its value.
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.45f)
+            .toggleable(
+                value = checked,
+                enabled = enabled,
+                role = Role.Switch,
+                onValueChange = onChange,
+            )
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                title,
+                style = if (emphasized) {
+                    MaterialTheme.typography.titleMedium
+                } else {
+                    MaterialTheme.typography.bodyMedium
+                },
+                fontWeight = if (emphasized) FontWeight.SemiBold else null,
+            )
             Text(
                 subtitle,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Switch(checked = checked, onCheckedChange = onChange)
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
