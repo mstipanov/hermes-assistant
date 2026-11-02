@@ -3,6 +3,12 @@
 Beta builds ship features before they reach the stable release. The app keeps the same package and
 is signed with the same key, so installing a beta replaces the stable build on your phone.
 
+## 0.58-beta1
+- Postavke glasa su pregrupirane: sažetak stanja u jednoj liniji, grupe Slušanje / Glas asistenta (TTS) / Prepoznavanje (STT), a test i dijagnostika su sklopljeni.
+- Aplikacija sad može predati svoje zadatke Hermesu na koji je spojena: Settings → „Postavi na ovaj Hermes" pošalje jednu poruku s bundleom (hermes-job, long-jobs skill, OpenCode bridge, patch) i agent ih sam instalira uz provjere.
+- Zadatak koji izvršava OpenCode više ne piše „gotovo" dok proces radi — status se čita iz sadržaja niti.
+- Dijalog predaje je na hrvatskom, s objašnjenjem po datoteci i uputom kako se poništi.
+
 ## 0.56-beta23
 - **Permissions are handled inside the app.** When a device action needs an Android permission you never granted, the app now shows what it needs and asks for it, instead of pointing you at a settings screen that only controls the app's own action list. Settings → Action permissions also gained a "Dozvole sustava" section listing every required permission with its live state and a button that requests it or opens the right system page.
 - **"Hey Hermes" has its own switch.** It no longer rides on hands-free: turning it off stops the keyword spotter and releases the microphone, dictation by button still works, and the voice service (with its notification) exists only while the wake word is on or a dictation is running.

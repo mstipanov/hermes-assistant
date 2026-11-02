@@ -36,8 +36,8 @@ android {
         applicationId = "hr.sting.hermes"
         minSdk = 26
         targetSdk = 36
-        versionCode = 80
-        versionName = "0.57"
+        versionCode = 81
+        versionName = "0.58"
         // The in-app updater reads <UPDATE_BASE_URL>/version and only installs APKs from that
         // host. The beta build type overrides it so betas update from the beta channel.
         //
