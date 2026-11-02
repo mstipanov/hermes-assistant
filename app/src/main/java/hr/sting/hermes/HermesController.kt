@@ -58,6 +58,7 @@ import hr.sting.hermes.data.toClarifyQuestion
 import hr.sting.hermes.data.toChatMessage
 import hr.sting.hermes.data.toHistoryMessage
 import hr.sting.hermes.data.mergeHistory
+import hr.sting.hermes.data.openCodeConsoleUrl
 import hr.sting.hermes.data.toSessionRow
 import hr.sting.hermes.data.withTitle
 import hr.sting.hermes.device.ActionPolicy
@@ -156,6 +157,14 @@ class HermesController(private val app: Application) {
     private var jobPollJob: Job? = null
     /** Last DECISION preview already announced, per job session id. */
     private val notifiedDecisions = mutableMapOf<String, String>()
+    /**
+     * Console URL of every job thread that has been hydrated in this process, keyed by stored id.
+     *
+     * The transcript is the only place the `hermes-job` wrapper writes the link, and a thread's
+     * messages are dropped when it closes — this is what lets the „OpenCode ↗" chip keep working
+     * from the drawer afterwards. Published as [HermesUiState.opencodeLinks]; never persisted.
+     */
+    private val openCodeLinks = mutableMapOf<String, String>()
     /** In-flight [selectSession] switch; starting a new one cancels the old round-trip. */
     private var switchJob: Job? = null
     /** Bumped by every switch so a resume that lands late cannot apply stale session state. */
@@ -311,6 +320,19 @@ class HermesController(private val app: Application) {
         scope.launch {
             androidTts.voices.collect { voices ->
                 _ui.update { it.copy(androidTtsVoices = voices) }
+            }
+        }
+        // The „OpenCode ↗" chip on a job row points at a URL that exists only inside that thread's
+        // transcript. Remember it as the thread loads (resume, REST hydration and live turns all
+        // publish through `thread`), so the row still links after the thread was closed; a thread
+        // that was never opened has no entry, and its chip opens the thread instead.
+        scope.launch {
+            ui.map { it.thread }.distinctUntilChanged().collect { thread ->
+                if (thread == null) return@collect
+                val url = openCodeConsoleUrl(thread.messages) ?: return@collect
+                if (openCodeLinks[thread.storedId] == url) return@collect
+                openCodeLinks[thread.storedId] = url
+                _ui.update { it.copy(opencodeLinks = openCodeLinks.toMap()) }
             }
         }
         val settings = settingsStore.current

@@ -38,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
@@ -80,6 +81,29 @@ private fun EngineChip(engine: String) {
 }
 
 /**
+ * „OpenCode ↗" — the way into an OpenCode thread's console, beside its engine mark.
+ *
+ * Tapping it opens the console when the thread's link is already known and otherwise opens the
+ * thread, which hydrates the transcript the link lives in; it never falls back to the bare host.
+ * Same line height and padding as [EngineChip], so a row that carries it is exactly as tall as one
+ * that does not.
+ */
+@Composable
+private fun OpenCodeChip(onClick: () -> Unit) {
+    Text(
+        stringResource(R.string.job_opencode_open),
+        maxLines = 1,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .clickable(onClick = onClick)
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 6.dp, vertical = 1.dp),
+    )
+}
+
+/**
  * One row per job in the drawer: the ⚙ marker plus the job name, its state, how many threads it
  * has, and the newest thread's preview. Tapping it opens [JobThreadsScreen].
  */
@@ -88,6 +112,7 @@ fun JobGroupItem(
     job: JobGroup,
     current: Boolean,
     onClick: () -> Unit,
+    onOpenCode: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val newest = job.newest
@@ -114,9 +139,14 @@ fun JobGroupItem(
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 // The engine that ran the thread this row previews, kept out of the title text.
-                job.engine?.let { engine ->
+                val engine = job.engine
+                if (engine != null && newest != null) {
                     Spacer(Modifier.width(6.dp))
                     EngineChip(engine)
+                    if (engine == ENGINE_OPENCODE) {
+                        Spacer(Modifier.width(4.dp))
+                        OpenCodeChip { onOpenCode(newest.id) }
+                    }
                 }
             }
             if (newest != null && newest.preview.isNotBlank()) {
@@ -176,8 +206,16 @@ fun JobThreadsScreen(
     onSelectThread: (String) -> Unit,
     onCreateThread: (String, String) -> Unit,
     onDismiss: () -> Unit,
+    openCodeLinks: Map<String, String> = emptyMap(),
 ) {
     var naming by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    // The console link lives in the thread's transcript, so a thread that was never opened has no
+    // entry yet: its chip opens the thread (which hydrates it) instead of a dead link.
+    val openCode: (String) -> Unit = { id ->
+        val url = openCodeLinks[id]
+        if (url != null) openExternalUrl(context, url) else onSelectThread(id)
+    }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -232,6 +270,7 @@ fun JobThreadsScreen(
                             thread = thread,
                             current = thread.id == currentStoredId,
                             onClick = { onSelectThread(thread.id) },
+                            onOpenCode = openCode,
                         )
                     }
                 }
@@ -255,6 +294,7 @@ internal fun ThreadRow(
     thread: SessionRow,
     current: Boolean,
     onClick: () -> Unit,
+    onOpenCode: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val dot = when {
@@ -298,6 +338,10 @@ internal fun ThreadRow(
                     thread.engine?.let { engine ->
                         Spacer(Modifier.width(6.dp))
                         EngineChip(engine)
+                        if (engine == ENGINE_OPENCODE) {
+                            Spacer(Modifier.width(4.dp))
+                            OpenCodeChip { onOpenCode(thread.id) }
+                        }
                     }
                 }
                 if (thread.preview.isNotBlank()) {

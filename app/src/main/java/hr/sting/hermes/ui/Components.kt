@@ -71,9 +71,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.LinkInteractionListener
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -88,6 +96,7 @@ import hr.sting.hermes.data.MessageOrigin
 import hr.sting.hermes.data.MessageRole
 import hr.sting.hermes.data.PermissionPrompt
 import hr.sting.hermes.data.SessionRow
+import hr.sting.hermes.data.httpLinks
 import java.util.Date
 import java.util.Locale
 
@@ -123,7 +132,7 @@ fun MessageBubble(message: ChatMessage, onFileRetry: (String) -> Unit = {}) {
                     }
                     SelectionContainer {
                         Text(
-                            text = message.text,
+                            text = linkifiedText(message.text),
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
@@ -402,6 +411,72 @@ private fun shareSavedFile(context: Context, file: FileTransfer) {
     }
 }
 
+/**
+ * [text] with every http/https URL drawn as a link: underlined in the accent colour, and a tap hands
+ * it to the browser. Nothing else changes — the bubble stays inside a SelectionContainer, so
+ * long-press still starts a text selection and only a tap on the URL is a new gesture.
+ *
+ * The annotation carries its own listener rather than Compose's default `UriHandler`, so the launch
+ * is a plain [Intent.ACTION_VIEW] this app can log and test, and a device with nothing to open it
+ * shows a toast instead of throwing. The text keeps its natural wrapping: a long console URL breaks
+ * across lines inside the bubble instead of running off the edge.
+ */
+@Composable
+private fun linkifiedText(
+    text: String,
+    linkColor: Color = MaterialTheme.colorScheme.primary,
+): AnnotatedString {
+    val context = LocalContext.current
+    return remember(text, linkColor, context) {
+        val links = httpLinks(text)
+        if (links.isEmpty()) {
+            AnnotatedString(text)
+        } else {
+            val styles = TextLinkStyles(
+                style = SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline),
+            )
+            buildAnnotatedString {
+                var cursor = 0
+                for (span in links) {
+                    append(text.substring(cursor, span.start))
+                    withLink(
+                        LinkAnnotation.Url(
+                            url = span.url,
+                            styles = styles,
+                            linkInteractionListener = object : LinkInteractionListener {
+                                override fun onClick(link: LinkAnnotation) {
+                                    val url = (link as? LinkAnnotation.Url)?.url ?: return
+                                    openExternalUrl(context, url)
+                                }
+                            },
+                        ),
+                    ) {
+                        append(span.url)
+                    }
+                    cursor = span.end
+                }
+                append(text.substring(cursor))
+            }
+        }
+    }
+}
+
+/**
+ * Hand [url] to whatever the system opens http(s) links with — the browser, or the app the user
+ * chose for that host. Only http/https reach the intent: the linkifier and the console chip filter
+ * first, and this re-checks so a future caller cannot smuggle another scheme through a tap.
+ */
+internal fun openExternalUrl(context: Context, url: String) {
+    val uri = Uri.parse(url)
+    if (uri.scheme?.lowercase(Locale.ROOT) !in setOf("http", "https")) return
+    val intent = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(intent) }
+        .onFailure {
+            Toast.makeText(context, context.getString(R.string.link_open_failed), Toast.LENGTH_SHORT)
+                .show()
+        }
+}
+
 @Composable
 private fun MarkdownLite(text: String) {
     val chunks = text.split("```")
@@ -425,7 +500,7 @@ private fun MarkdownLite(text: String) {
                 }
             } else {
                 Text(
-                    text = chunk.trim(),
+                    text = linkifiedText(chunk.trim()),
                     style = MaterialTheme.typography.bodyLarge,
                 )
             }

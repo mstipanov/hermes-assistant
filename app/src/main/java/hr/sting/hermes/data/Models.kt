@@ -395,6 +395,12 @@ data class HermesUiState(
     val sessions: List<SessionRow> = emptyList(),
     /** Jobs (headless runs and ⚙ job threads), one entry per job; kept out of the chat list. */
     val jobs: List<JobGroup> = emptyList(),
+    /**
+     * Console URL per job thread, keyed by the thread's stored session id. Learned from the thread's
+     * transcript while it is hydrated ([openCodeConsoleUrl]) so the „OpenCode ↗" chip can still link
+     * after the thread was closed — the drawer never holds a thread's messages itself.
+     */
+    val opencodeLinks: Map<String, String> = emptyMap(),
     val currentRuntimeId: String? = null,
     val currentStoredId: String? = null,
     val title: String = "",

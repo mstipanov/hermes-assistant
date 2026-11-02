@@ -258,6 +258,10 @@ fun ChatScreen(
                         scope.launch { drawerState.close() }
                         openJob = key
                     },
+                    onOpenThread = { id ->
+                        scope.launch { drawerState.close() }
+                        onOpenThread(id)
+                    },
                     onSettings = {
                         scope.launch { drawerState.close() }
                         onOpenSettings()
@@ -492,6 +496,7 @@ fun ChatScreen(
                 onCreateJobThread(jobName, threadName)
             },
             onDismiss = { openJob = null },
+            openCodeLinks = state.opencodeLinks,
         )
     }
 }
@@ -1241,6 +1246,7 @@ private fun DrawerContent(
     onSelectSession: (String) -> Unit,
     onRenameSession: (String, String) -> Unit,
     onOpenJob: (String) -> Unit,
+    onOpenThread: (String) -> Unit,
     onSettings: () -> Unit,
 ) {
     // The sheet reads top to bottom: the conversation in use, the jobs that want the user, then
@@ -1255,6 +1261,13 @@ private fun DrawerContent(
     val activeJobs = state.jobs.filter { it.running || it.needsDecision }
     val finishedJobs = state.jobs.filterNot { it.running || it.needsDecision }
     val shownFinishedJobs = if (showFinished) finishedJobs else emptyList()
+    val context = LocalContext.current
+    // „OpenCode ↗" on a job row: the console when that thread's link is already known, otherwise the
+    // thread itself — opening it is what hydrates the transcript the link sits in.
+    val openCode: (String) -> Unit = { id ->
+        val url = state.opencodeLinks[id]
+        if (url != null) openExternalUrl(context, url) else onOpenThread(id)
+    }
     Column(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.padding(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1340,6 +1353,7 @@ private fun DrawerContent(
                         job = job,
                         current = job.threads.any { thread -> thread.id == state.currentStoredId },
                         onClick = { onOpenJob(job.key) },
+                        onOpenCode = openCode,
                     )
                 }
             }
@@ -1367,6 +1381,7 @@ private fun DrawerContent(
                         job = job,
                         current = job.threads.any { thread -> thread.id == state.currentStoredId },
                         onClick = { onOpenJob(job.key) },
+                        onOpenCode = openCode,
                     )
                 }
                 items(olderSessions, key = { "history-session-" + it.id }) { session ->

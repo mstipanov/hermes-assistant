@@ -119,6 +119,7 @@
     <string name="downloading_from_hermes">Preuzimam s Hermesa…</string>
     <string name="download_failed">Preuzimanje nije uspjelo</string>
     <string name="no_app_to_open">Nema aplikacije koja može otvoriti ovu datoteku.</string>
+    <string name="link_open_failed">Nema aplikacije koja može otvoriti ovu poveznicu.</string>
     <string name="share_file">Podijeli datoteku</string>
     <string name="sharing_unavailable">Dijeljenje nije dostupno.</string>
     <string name="remove_attachment">Ukloni prilog</string>
