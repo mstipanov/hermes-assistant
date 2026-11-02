@@ -150,6 +150,11 @@
     <string name="voice_mode">Glasovni način</string>
     <string name="wake_word_off_title">Hey Hermes nije uključen</string>
     <string name="voice_service_inactive_title">Glasovni servis nije aktivan</string>
+    <!-- Above a user message: where it came from. History carries no origin and shows nothing. -->
+    <string name="origin_typed">ti · tipkano</string>
+    <string name="origin_voice">ti · glas</string>
+    <string name="origin_queued">ti · iz reda</string>
+    <string name="origin_thread">ti · nit</string>
     <string name="voice_banner_dismiss">Sakrij obavijest</string>
     <string name="cd_jump_to_latest">Skoči na najnoviju poruku, novih: %1$d</string>
     <string name="empty_chat_title">Kako mogu pomoći?</string>
@@ -218,7 +223,9 @@
     <string name="default_phone_voice">Zadani glas telefona</string>
     <string name="open_phone_voice_settings">Otvori postavke glasa telefona</string>
     <string name="hands_free">Hands-free</string>
-    <string name="hands_free_desc">Slušaj \"Hey Hermes\" dok je aplikacija u pozadini (traži mikrofon i stalnu notifikaciju).</string>
+    <string name="hands_free_desc">Glasovni način: odgovori se čitaju naglas, a mikrofon se ponovno otvara nakon odgovora (traži mikrofon).</string>
+    <string name="wake_word_listen">Slušaj „Hey Hermes“</string>
+    <string name="wake_word_listen_desc">Sluša frazu u pozadini i drži mikrofon zauzetim. Isključeno znači da nema budne riječi — tipka za mikrofon i orb i dalje diktiraju.</string>
     <string name="open_listening_mode">Otvori u načinu slušanja</string>
     <string name="open_listening_mode_desc">Kad god otvoriš Hermesa (uključujući Samsung dvostruki pritisak → Open app), odmah počne slušati.</string>
     <string name="mic_permission_denied">Dozvola za mikrofon je odbijena. Otvori dozvole aplikacije i uključi Mikrofon.</string>
@@ -261,6 +268,7 @@
     <string name="downloading">Preuzimam…</string>
     <string name="downloading_progress">Preuzimam… %1$d%%</string>
     <string name="last_rpc_log">Zadnji RPC log:</string>
+    <string name="prompt_log">Zadnji poslani upiti:</string>
     <string name="copy_diagnostics">Kopiraj diagnostiku</string>
     <string name="logout_and_clear">Odjavi se i obriši podatke</string>
     <string name="secrets_note">Lozinka i Access tajna spremaju se AES/GCM ključem iz Android Keystorea. Ne napuštaju telefon.</string>
@@ -320,6 +328,7 @@
     <string name="mic_no_signal_peak_short">Mikrofon ne daje signal (peak=%1$d).</string>
     <string name="voice_mode_coming_soon">Glasovni način rada stiže u sljedećem koraku.</string>
     <string name="hands_free_enabled">Hands-free je uključen. Reci \"Hey Hermes\".</string>
+    <string name="wake_word_enabled">Budna riječ je uključena. Reci „Hey Hermes“.</string>
     <string name="voice_service_started">Glasovni servis je pokrenut. Reci \"Hey Hermes\".</string>
     <string name="not_connected_test_settings">Nisam povezan s Hermesom. Testiraj vezu u Postavkama.</string>
     <string name="recording_6s">Snimam 6 s…</string>
@@ -413,7 +422,9 @@
     <string name="mic_busy">Mikrofon je zauzet ili nedostupan.</string>
     <string name="mic_error">Mikrofon: %1$s</string>
     <string name="notif_title">Hermes sluša</string>
+    <string name="notif_title_hands_free">Hermes je spreman</string>
     <string name="notif_text">Reci \"Hey Hermes\"</string>
+    <string name="notif_text_hands_free">Hands-free je uključen — dodirni za razgovor</string>
     <string name="notif_stop">Zaustavi</string>
     <string name="notif_channel_name">Hermes glasovni asistent</string>
     <string name="notif_channel_desc">Stalno slušanje wake worda i glasovni odgovori</string>

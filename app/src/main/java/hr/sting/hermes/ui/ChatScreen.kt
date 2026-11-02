@@ -141,7 +141,7 @@ fun ChatScreen(
     onClarify: (Map<String, String?>) -> Unit,
     onDismissRequest: () -> Unit,
     onClearMessage: () -> Unit,
-    onEnableHandsFree: () -> Unit,
+    onEnableWakeWord: () -> Unit,
     onStartVoiceService: () -> Unit,
     onBackToVoice: (() -> Unit)? = null,
     onAddAttachment: (PendingAttachment) -> Unit = {},
@@ -180,7 +180,7 @@ fun ChatScreen(
     }
     val handsFreeLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
-    ) { granted -> if (granted) onEnableHandsFree() }
+    ) { granted -> if (granted) onEnableWakeWord() }
     var cameraUri by remember { mutableStateOf<Uri?>(null) }
     val ingest: (Uri, String) -> Unit = { uri, fallback ->
         scope.launch {
@@ -342,7 +342,10 @@ fun ChatScreen(
                     )
                 }
 
-                if (!state.settings.handsFree) {
+                // The two banners are exclusive, and both follow the wake-word switch: with it off
+                // there is no service to be "not running" — that is the user's choice, not a fault,
+                // so the fault line must never appear in its place.
+                if (!state.settings.wakeWordEnabled) {
                     VoiceBanner(
                         text = stringResource(R.string.wake_word_off_title),
                         action = stringResource(R.string.enable),
@@ -352,7 +355,7 @@ fun ChatScreen(
                                     Manifest.permission.RECORD_AUDIO,
                                 ) == PackageManager.PERMISSION_GRANTED
                             ) {
-                                onEnableHandsFree()
+                                onEnableWakeWord()
                             } else {
                                 handsFreeLauncher.launch(Manifest.permission.RECORD_AUDIO)
                             }

@@ -79,6 +79,7 @@ import hr.sting.hermes.data.HermesUiState
 import hr.sting.hermes.data.LinkState
 import hr.sting.hermes.util.AppLog
 import hr.sting.hermes.util.AssistantSettings
+import hr.sting.hermes.util.PromptLog
 import hr.sting.hermes.voice.VoiceDiagnostics
 
 private enum class SettingsPage {
@@ -89,6 +90,12 @@ private enum class SettingsPage {
     UPDATES,
     ADVANCED,
 }
+
+/** Which switch asked for the microphone, so the grant turns on exactly that one. */
+private enum class VoiceToggle { HANDS_FREE, WAKE_WORD }
+
+/** The diagnostics list shows what [PromptLog] keeps: the last submitted prompts, newest last. */
+private const val PROMPT_LOG_SHOWN = 20
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -122,16 +129,29 @@ fun SettingsScreen(
     val roleManager = remember { context.getSystemService(RoleManager::class.java) }
     var roleResult by remember { mutableStateOf<String?>(null) }
     var micDenied by remember { mutableStateOf(false) }
+    // The microphone is asked for by whichever switch needs it; the grant must turn on that one
+    // only — hands-free and the wake word are separate features now.
+    var pendingVoiceToggle by remember { mutableStateOf<VoiceToggle?>(null) }
     val voiceDiag by VoiceDiagnostics.state.collectAsStateWithLifecycle()
     val appLog by AppLog.lines.collectAsStateWithLifecycle()
+    val promptLog by PromptLog.entries.collectAsStateWithLifecycle()
+    fun micGranted(): Boolean = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.RECORD_AUDIO,
+    ) == PackageManager.PERMISSION_GRANTED
     val micLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
-        if (granted) {
-            val updated = draft.copy(handsFree = true, wakeWordEnabled = true)
+        val pending = pendingVoiceToggle
+        pendingVoiceToggle = null
+        if (granted && pending != null) {
+            val updated = when (pending) {
+                VoiceToggle.HANDS_FREE -> draft.copy(handsFree = true)
+                VoiceToggle.WAKE_WORD -> draft.copy(wakeWordEnabled = true)
+            }
             draft = updated
             onApplyVoice(updated)
-        } else {
+        } else if (!granted) {
             micDenied = true
         }
     }
@@ -573,23 +593,37 @@ fun SettingsScreen(
                         subtitle = stringResource(R.string.hands_free_desc),
                         checked = draft.handsFree,
                         onChange = { enabled ->
-                            if (!enabled) {
-                                val updated = draft.copy(handsFree = false, wakeWordEnabled = false)
-                                draft = updated
-                                onApplyVoice(updated)
-                            } else if (ContextCompat.checkSelfPermission(
-                                    context,
-                                    Manifest.permission.RECORD_AUDIO,
-                                ) == PackageManager.PERMISSION_GRANTED
-                            ) {
-                                val updated = draft.copy(handsFree = true, wakeWordEnabled = true)
+                            // Hands-free no longer carries the wake word: turning it off leaves the
+                            // switch on the next row exactly as the user set it.
+                            val updated = draft.copy(handsFree = enabled)
+                            if (!enabled || micGranted()) {
                                 draft = updated
                                 onApplyVoice(updated)
                             } else {
+                                pendingVoiceToggle = VoiceToggle.HANDS_FREE
                                 micLauncher.launch(Manifest.permission.RECORD_AUDIO)
                             }
                         },
                     )
+                    // The wake word is its own feature — dictation (the mic button, the orb) works
+                    // with it off. Shown whenever the voice service can run at all.
+                    if (state.configured) {
+                        ToggleRow(
+                            title = stringResource(R.string.wake_word_listen),
+                            subtitle = stringResource(R.string.wake_word_listen_desc),
+                            checked = draft.wakeWordEnabled,
+                            onChange = { enabled ->
+                                val updated = draft.copy(wakeWordEnabled = enabled)
+                                if (!enabled || micGranted()) {
+                                    draft = updated
+                                    onApplyVoice(updated)
+                                } else {
+                                    pendingVoiceToggle = VoiceToggle.WAKE_WORD
+                                    micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                }
+                            },
+                        )
+                    }
                     ToggleRow(
                         title = stringResource(R.string.open_listening_mode),
                         subtitle = stringResource(R.string.open_listening_mode_desc),
@@ -961,6 +995,23 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+
+                    // Where the messages in the chat came from. The gateway stores no provenance,
+                    // so this is the only place the client's own answers are visible.
+                    if (promptLog.isNotEmpty()) {
+                        Text(
+                            stringResource(R.string.prompt_log),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            promptLog.takeLast(PROMPT_LOG_SHOWN)
+                                .joinToString("\n") { PromptLog.line(it) },
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     TextButton(onClick = {
                         val diagnostics = buildString {
                             appendLine("server=${draft.serverUrl}")
@@ -977,6 +1028,9 @@ fun SettingsScreen(
                             appendLine("continuous_voice=${draft.continuousVoice}")
                             appendLine("mic_mode=${draft.micMode}")
                             appendLine("voice=$voiceDiag")
+                            appendLine("--- prompts ---")
+                            promptLog.takeLast(PROMPT_LOG_SHOWN)
+                                .forEach { appendLine(PromptLog.line(it)) }
                             appendLine("--- rpc log ---")
                             appendLine(appLog.takeLast(30).joinToString("\n"))
                         }

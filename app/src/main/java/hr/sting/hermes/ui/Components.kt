@@ -75,6 +75,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import hr.sting.hermes.R
 import hr.sting.hermes.data.ApprovalPrompt
@@ -83,6 +84,7 @@ import hr.sting.hermes.data.ClarifyPrompt
 import hr.sting.hermes.data.DeviceActionPrompt
 import hr.sting.hermes.data.FileTransfer
 import hr.sting.hermes.data.FileTransferState
+import hr.sting.hermes.data.MessageOrigin
 import hr.sting.hermes.data.MessageRole
 import hr.sting.hermes.data.PermissionPrompt
 import hr.sting.hermes.data.SessionRow
@@ -106,13 +108,26 @@ fun MessageBubble(message: ChatMessage, onFileRetry: (String) -> Unit = {}) {
                 shape = RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp),
                 modifier = Modifier.fillMaxWidth(0.86f),
             ) {
-                SelectionContainer {
-                    Text(
-                        text = message.text,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
+                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                    // How this message was made, above the user's own words: an unexplained bubble
+                    // ("I never wrote that") is answerable at a glance. History has no provenance —
+                    // `unknown` renders nothing at all, not a guessed label.
+                    originLabel(message.origin)?.let { label ->
+                        Text(
+                            text = label,
+                            fontSize = 10.sp,
+                            lineHeight = 12.sp,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.62f),
+                            modifier = Modifier.padding(bottom = 2.dp),
+                        )
+                    }
+                    SelectionContainer {
+                        Text(
+                            text = message.text,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    }
                 }
             }
         }
@@ -154,6 +169,19 @@ fun MessageBubble(message: ChatMessage, onFileRetry: (String) -> Unit = {}) {
             )
         }
     }
+}
+
+/**
+ * The muted line above a user message: how it was made. `null` for [MessageOrigin.UNKNOWN] — the
+ * gateway stores no provenance, so a message read back from history must not claim one.
+ */
+@Composable
+private fun originLabel(origin: MessageOrigin): String? = when (origin) {
+    MessageOrigin.TYPED -> stringResource(R.string.origin_typed)
+    MessageOrigin.VOICE -> stringResource(R.string.origin_voice)
+    MessageOrigin.QUEUED -> stringResource(R.string.origin_queued)
+    MessageOrigin.THREAD -> stringResource(R.string.origin_thread)
+    MessageOrigin.UNKNOWN -> null
 }
 
 /**

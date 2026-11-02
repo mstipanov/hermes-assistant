@@ -238,7 +238,7 @@ class MainActivity : ComponentActivity() {
                             onClarify = core::answerClarify,
                             onDismissRequest = core::dismissRequest,
                             onClearMessage = core::clearError,
-                            onEnableHandsFree = core::enableHandsFree,
+                            onEnableWakeWord = core::enableWakeWord,
                             onStartVoiceService = core::startVoiceService,
                             onAddAttachment = core::addAttachment,
                             onRemoveAttachment = core::removeAttachment,

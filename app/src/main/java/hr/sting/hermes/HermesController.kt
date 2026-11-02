@@ -31,6 +31,7 @@ import hr.sting.hermes.data.HermesRest
 import hr.sting.hermes.data.HermesRpc
 import hr.sting.hermes.data.HermesUiState
 import hr.sting.hermes.data.LinkState
+import hr.sting.hermes.data.MessageOrigin
 import hr.sting.hermes.data.MessageRole
 import hr.sting.hermes.data.PendingAttachment
 import hr.sting.hermes.data.PermissionPrompt
@@ -79,6 +80,7 @@ import hr.sting.hermes.voice.TtsPlayer
 import hr.sting.hermes.voice.VoiceDiagnostics
 import hr.sting.hermes.voice.WakeWordDetector
 import hr.sting.hermes.util.AppLog
+import hr.sting.hermes.util.PromptLog
 import hr.sting.hermes.util.Updater
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
@@ -310,7 +312,7 @@ class HermesController(private val app: Application) {
         watchNetwork()
         if (settings.isConfigured && settings.hasCompletedOnboarding) {
             connect()
-            if (settings.handsFree) HermesService.start(app)
+            if (settings.wakeWordEnabled || settings.handsFree) HermesService.start(app)
         }
     }
 
@@ -2143,7 +2145,7 @@ class HermesController(private val app: Application) {
             AppLog.add("message queued (${trimmed.length} chars, ${attachments.size} files)")
             return
         }
-        if (!submitTurn(trimmed, attachments, fromVoice && thread == null)) return
+        if (!submitTurn(trimmed, attachments, fromVoice && thread == null, originOf(thread, fromVoice))) return
         // The text and the attachments belong to the turn now; whatever is typed next is a
         // new message (it may be typed while this turn runs).
         _ui.update { current ->
@@ -2157,6 +2159,17 @@ class HermesController(private val app: Application) {
     }
 
     /**
+     * Where a message written in the composer on screen came from. A job thread wins over voice:
+     * the thread composer is text-only, and a thread send belongs to the job, not to the home
+     * conversation — the two facts a label has to keep apart.
+     */
+    private fun originOf(thread: ThreadState?, fromVoice: Boolean): MessageOrigin = when {
+        thread != null -> MessageOrigin.THREAD
+        fromVoice -> MessageOrigin.VOICE
+        else -> MessageOrigin.TYPED
+    }
+
+    /**
      * Send one message. The direct path from [sendMessage] and the only path a queued
      * message takes ([drainQueue]). Returns false when the message could not be taken
      * because the link is down.
@@ -2164,11 +2177,16 @@ class HermesController(private val app: Application) {
      * The message goes to the conversation on screen: the open job thread when there is one,
      * the home session otherwise. [threadId] is read once and every update is matched against it,
      * so a thread closed while the send is in flight is not painted into the home chat.
+     *
+     * [origin] travels with the message so its bubble can say how it was made. A message that
+     * waited in the queue is [MessageOrigin.QUEUED] whichever composer typed it: the queue is the
+     * path that explains why it appeared late.
      */
     private fun submitTurn(
         trimmed: String,
         attachments: List<PendingAttachment>,
         fromVoice: Boolean,
+        origin: MessageOrigin,
     ): Boolean {
         val client = rpc
         if (client == null || !client.isReady()) {
@@ -2229,7 +2247,7 @@ class HermesController(private val app: Application) {
                     }
                     if (isEmpty()) append(app.getString(R.string.attachment_prompt))
                 }
-                val userMessage = ChatMessage(role = MessageRole.USER, text = displayText)
+                val userMessage = ChatMessage(role = MessageRole.USER, text = displayText, origin = origin)
                 _ui.update { state ->
                     val open = state.thread
                     if (threadId == null) {
@@ -2296,6 +2314,7 @@ class HermesController(private val app: Application) {
                     }
                 }
                 AppLog.add("prompt.submit -> ${submitted.str("status")}")
+                PromptLog.record(origin, displayText)
             } catch (error: Exception) {
                 AppLog.add("send failed: ${humanError(error)}")
                 _ui.update { state ->
@@ -2355,7 +2374,7 @@ class HermesController(private val app: Application) {
         val next = state.queued.first()
         _ui.update { it.copy(queued = it.queued.drop(1)) }
         AppLog.add("queue: sending next (${next.text.length} chars, ${next.attachments.size} files)")
-        if (!submitTurn(next.text, next.attachments, fromVoice = false)) {
+        if (!submitTurn(next.text, next.attachments, fromVoice = false, origin = MessageOrigin.QUEUED)) {
             // A link that dropped between the check and the send must not cost a message.
             _ui.update { it.copy(queued = listOf(next) + it.queued) }
         }
@@ -3336,15 +3355,19 @@ class HermesController(private val app: Application) {
         it.copy(notice = app.getString(R.string.voice_mode_coming_soon))
     }
 
-    fun enableHandsFree() {
+    /**
+     * The chat banner's „Uključi" on „Hey Hermes nije uključen": it turns the wake word on. It does
+     * not touch hands-free — the two switches are separate, and enabling one must never quietly
+     * enable the other.
+     */
+    fun enableWakeWord() {
         val updated = settingsStore.current.copy(
-            handsFree = true,
             wakeWordEnabled = true,
             hasCompletedOnboarding = true,
         )
         applyVoiceSettings(updated)
         _ui.update {
-            it.copy(notice = app.getString(R.string.hands_free_enabled))
+            it.copy(notice = app.getString(R.string.wake_word_enabled))
         }
     }
 
@@ -3371,7 +3394,6 @@ class HermesController(private val app: Application) {
         }
         voiceJob?.cancel()
         voiceJob = scope.launch {
-            val wasHandsFree = _ui.value.settings.handsFree
             try {
                 HermesService.stop(app)
                 delay(400)
@@ -3421,7 +3443,7 @@ class HermesController(private val app: Application) {
                 }
                 _ui.update { it.copy(voiceState = "idle", error = humanError(error)) }
             } finally {
-                if (wasHandsFree) HermesService.start(app)
+                HermesService.applySettings(app, settingsStore.current)
             }
         }
     }
@@ -3430,7 +3452,6 @@ class HermesController(private val app: Application) {
     fun testWakeWord() {
         voiceJob?.cancel()
         voiceJob = scope.launch {
-            val wasHandsFree = _ui.value.settings.handsFree
             try {
                 HermesService.stop(app)
                 delay(400)
@@ -3479,7 +3500,7 @@ class HermesController(private val app: Application) {
                 VoiceDiagnostics.update { it.copy(lastError = humanError(error)) }
                 _ui.update { it.copy(voiceState = "idle", error = humanError(error)) }
             } finally {
-                if (wasHandsFree) HermesService.start(app)
+                HermesService.applySettings(app, settingsStore.current)
             }
         }
     }

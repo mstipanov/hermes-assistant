@@ -148,6 +148,11 @@
     <string name="voice_mode">Voice mode</string>
     <string name="wake_word_off_title">Hey Hermes is off</string>
     <string name="voice_service_inactive_title">Voice service is not running</string>
+    <!-- Above a user message: where it came from. History carries no origin and shows nothing. -->
+    <string name="origin_typed">you · typed</string>
+    <string name="origin_voice">you · voice</string>
+    <string name="origin_queued">you · queued</string>
+    <string name="origin_thread">you · thread</string>
     <string name="voice_banner_dismiss">Dismiss banner</string>
     <string name="cd_jump_to_latest">Jump to the newest message, %1$d new</string>
     <string name="empty_chat_title">How can I help?</string>
@@ -216,7 +221,9 @@
     <string name="default_phone_voice">Default phone voice</string>
     <string name="open_phone_voice_settings">Open phone voice settings</string>
     <string name="hands_free">Hands-free</string>
-    <string name="hands_free_desc">Listen for \"Hey Hermes\" while the app is in the background (requires the microphone and a persistent notification).</string>
+    <string name="hands_free_desc">Voice conversation mode: replies are read aloud and the microphone reopens after an answer (requires the microphone).</string>
+    <string name="wake_word_listen">Listen for \"Hey Hermes\"</string>
+    <string name="wake_word_listen_desc">Listens for the phrase in the background and keeps the microphone busy. Off means no wake word at all — the mic button and the orb still dictate.</string>
     <string name="open_listening_mode">Open in listening mode</string>
     <string name="open_listening_mode_desc">Whenever you open Hermes (including Samsung double press → Open app), start listening immediately.</string>
     <string name="mic_permission_denied">Microphone permission was denied. Open the app permissions and enable Microphone.</string>
@@ -259,6 +266,7 @@
     <string name="downloading">Downloading…</string>
     <string name="downloading_progress">Downloading… %1$d%%</string>
     <string name="last_rpc_log">Last RPC log:</string>
+    <string name="prompt_log">Last submitted prompts:</string>
     <string name="copy_diagnostics">Copy diagnostics</string>
     <string name="logout_and_clear">Sign out and delete data</string>
     <string name="secrets_note">The password and Access secret are stored with an AES/GCM key from the Android Keystore. They never leave the phone.</string>
@@ -317,6 +325,7 @@
     <string name="mic_no_signal_peak_short">The microphone is not producing a signal (peak=%1$d).</string>
     <string name="voice_mode_coming_soon">Voice mode is coming in the next step.</string>
     <string name="hands_free_enabled">Hands-free is on. Say \"Hey Hermes\".</string>
+    <string name="wake_word_enabled">Wake word is on. Say \"Hey Hermes\".</string>
     <string name="voice_service_started">Voice service started. Say \"Hey Hermes\".</string>
     <string name="not_connected_test_settings">Not connected to Hermes. Test the connection in Settings.</string>
     <string name="recording_6s">Recording 6 s…</string>
@@ -410,7 +419,9 @@
     <string name="mic_busy">The microphone is busy or unavailable.</string>
     <string name="mic_error">Microphone: %1$s</string>
     <string name="notif_title">Hermes is listening</string>
+    <string name="notif_title_hands_free">Hermes is ready</string>
     <string name="notif_text">Say \"Hey Hermes\"</string>
+    <string name="notif_text_hands_free">Hands-free is on — tap to talk</string>
     <string name="notif_stop">Stop</string>
     <string name="notif_channel_name">Hermes voice assistant</string>
     <string name="notif_channel_desc">Always-on wake word listening and voice replies</string>

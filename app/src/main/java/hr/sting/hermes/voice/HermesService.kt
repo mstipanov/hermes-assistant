@@ -25,12 +25,14 @@ import hr.sting.hermes.HermesController
 import hr.sting.hermes.MainActivity
 import hr.sting.hermes.R
 import hr.sting.hermes.data.AppSettings
+import hr.sting.hermes.data.SettingsStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
@@ -51,6 +53,8 @@ class HermesService : Service() {
     private var detector: WakeWordDetector? = null
     @Volatile private var activeRecord: AudioRecord? = null
     private var running = false
+    /** Which wake-word state the posted notification describes; null until one is posted. */
+    @Volatile private var notifiedWakeWord: Boolean? = null
 
     private val core: HermesController get() = (application as HermesApp).core
 
@@ -85,12 +89,29 @@ class HermesService : Service() {
             return
         }
         running = true
+        // Two features can keep this service alive, and they are no longer the same switch: the
+        // wake word holds the microphone, hands-free keeps the assistant ready in the background.
+        // The spotter itself starts only while the wake-word switch is on and stops — releasing the
+        // mic — the moment it is turned off.
+        val settings = SettingsStore.shared(this)
+        val wakeWord = settings.current.wakeWordEnabled
+        val handsFree = settings.current.handsFree
+        if (!wakeWord && !handsFree) {
+            Log.i(TAG, "wake word and hands-free both off: nothing to do, stopping")
+            stopSelf()
+            return
+        }
+        notifiedWakeWord = wakeWord
         observerJob = scope.launch {
-            core.ui
-                .map { it.voiceState }
-                .distinctUntilChanged()
-                .collect { state ->
-                    if (state == "idle") startWakeLoop() else stopWakeLoop()
+            combine(
+                core.ui.map { it.voiceState }.distinctUntilChanged(),
+                settings.settings.map { it.wakeWordEnabled }.distinctUntilChanged(),
+            ) { state, wake -> state to wake }
+                .collect { (state, wake) ->
+                    val listen = wake && state == "idle"
+                    Log.i(TAG, "gate: voiceState=$state wakeWord=$wake -> listening=$listen")
+                    if (listen) startWakeLoop() else stopWakeLoop()
+                    refreshNotification(wake)
                 }
         }
     }
@@ -121,6 +142,7 @@ class HermesService : Service() {
 
     private fun startWakeLoop() {
         if (!running || audioJob?.isActive == true) return
+        Log.i(TAG, "spotter start (mic open)")
         audioJob = scope.launch(Dispatchers.IO) {
             while (isActive && core.ui.value.voiceState == "idle") {
                 val localDetector = detector ?: run {
@@ -216,10 +238,12 @@ class HermesService : Service() {
     }
 
     private fun stopWakeLoop() {
+        val wasListening = audioJob != null || activeRecord != null
         runCatching { activeRecord?.stop() }
         activeRecord = null
         audioJob?.cancel()
         audioJob = null
+        if (wasListening) Log.i(TAG, "spotter stop (mic released)")
     }
 
     private fun startForegroundWithNotification() {
@@ -235,7 +259,12 @@ class HermesService : Service() {
         }
     }
 
+    /**
+     * The notification text follows the feature that keeps the service up: with the wake word on it
+     * invites the phrase, under hands-free alone it must not claim to be listening for one.
+     */
     private fun buildNotification(): Notification {
+        val wakeWord = SettingsStore.shared(this).current.wakeWordEnabled
         val openIntent = PendingIntent.getActivity(
             this,
             0,
@@ -250,14 +279,30 @@ class HermesService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher)
-            .setContentTitle(getString(R.string.notif_title))
-            .setContentText(getString(R.string.notif_text))
+            .setContentTitle(
+                getString(if (wakeWord) R.string.notif_title else R.string.notif_title_hands_free),
+            )
+            .setContentText(
+                getString(
+                    if (wakeWord) R.string.notif_text else R.string.notif_text_hands_free,
+                ),
+            )
             .setContentIntent(openIntent)
             .setOngoing(true)
             .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .addAction(0, getString(R.string.notif_stop), stopIntent)
             .build()
+    }
+
+    /** Re-post the foreground notification only when the wake word changed under a live service. */
+    private fun refreshNotification(wakeWord: Boolean) {
+        if (notifiedWakeWord == wakeWord) return
+        notifiedWakeWord = wakeWord
+        runCatching {
+            getSystemService(NotificationManager::class.java)
+                .notify(NOTIFICATION_ID, buildNotification())
+        }
     }
 
     private fun createChannel() {
@@ -295,7 +340,15 @@ class HermesService : Service() {
         }
 
         fun applySettings(context: Context, settings: AppSettings) {
-            if (settings.handsFree && settings.hasCompletedOnboarding) start(context) else stop(context)
+            // The service exists to run the keyword spotter and to keep the assistant reachable in
+            // the background. Either switch can need it — hands-free alone has nothing to listen for
+            // but still belongs in the foreground, and the wake word alone listens without it — so
+            // it stops only when both are off.
+            if (settings.hasCompletedOnboarding && (settings.wakeWordEnabled || settings.handsFree)) {
+                start(context)
+            } else {
+                stop(context)
+            }
         }
     }
 }

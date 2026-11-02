@@ -12,6 +12,13 @@ import kotlin.math.abs
 
 enum class MessageRole { USER, ASSISTANT, TOOL, SYSTEM, FILE }
 
+/**
+ * Where a user message came from, so an unexpected bubble in the transcript is answerable at a
+ * glance ("I never wrote that"). Stored nowhere: the gateway does not keep a per-message provenance,
+ * so anything read back over REST or replayed by `session.resume` is [UNKNOWN].
+ */
+enum class MessageOrigin { UNKNOWN, TYPED, VOICE, QUEUED, THREAD }
+
 enum class FileTransferState { DOWNLOADING, READY, FAILED }
 
 /**
@@ -45,6 +52,11 @@ data class ChatMessage(
     val timestamp: Long = System.currentTimeMillis(),
     val rowId: Long? = null,
     val file: FileTransfer? = null,
+    /**
+     * How this message was submitted. Only a message this app created knows: history read over REST
+     * and a resumed transcript carry the default [MessageOrigin.UNKNOWN], which renders no label.
+     */
+    val origin: MessageOrigin = MessageOrigin.UNKNOWN,
     /**
      * A gateway-injected event (a background process or delegation completion) that re-entered the
      * conversation as a role=user turn so the agent would wake up. It is not something the user
