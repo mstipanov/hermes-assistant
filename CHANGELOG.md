@@ -1,5 +1,12 @@
 # Hermes Assistant
 
+## 0.57
+- **Permissions are handled inside the app.** A device action that needs an Android permission now says what it needs and asks for it; Settings → Action permissions has a "Dozvole sustava" section listing every permission with its live state and a button that requests it or opens the right system page.
+- **"Hey Hermes" has its own switch**, independent of hands-free: off means no keyword spotter, no foreground service and no notification, while dictation by button keeps working.
+- **Every message shows where it came from** ("ti · tipkano", "ti · glas", "ti · iz reda", "ti · nit"), and URLs in a message are tappable.
+- **Job threads run by OpenCode** appear under "Zadaci" with an "opencode" chip and a link straight into the console session.
+- **Debug builds start in their own test session** so an automated test can never type into a real conversation.
+
 ## 0.56
 - **Job threads have their own screen.** Opening a job no longer replaces the conversation you were having: the main chat and the audio-only screen keep the home session, and a back arrow returns to it exactly as you left it.
 - **The session sheet follows how you work**: your last session with a "Više" toggle, then the jobs that are running or waiting for a decision, then the finished ones — also behind "Više". The conversation list left Settings.
