@@ -113,6 +113,9 @@ import okhttp3.WebSocketListener
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.UUID
 import javax.net.ssl.SSLException
 
@@ -599,12 +602,42 @@ class HermesController(private val app: Application) {
             refreshCurrentSession()
             return
         }
+        // Debug builds never continue a conversation: the emulator app talks to the same gateway
+        // as the phone, so a resumed chat swallows whatever a test types or dictates. Guarded by
+        // BuildConfig.DEBUG, so a release build resumes the last session exactly as before.
+        if (startsTestSession()) {
+            createTestSession()
+            return
+        }
         val last = state.settings.lastSessionId
         if (!last.isNullOrBlank()) {
             val resumed = resumeSession(last, keepOnFailure = false)
             if (resumed) return
         }
         createSession()
+    }
+
+    /**
+     * True when this launch must open its own test conversation: a debug build with the
+     * „Svaki test u novu sesiju" switch on, which is the debug default. Never true in release.
+     */
+    private fun startsTestSession(): Boolean =
+        BuildConfig.DEBUG && _ui.value.settings.testSessionOnLaunch
+
+    /**
+     * Open the throwaway conversation a debug launch starts in, titled `Test · <date> <time>`.
+     *
+     * The title is how a test session is told apart from a real chat in the session list, and
+     * how a stray message is recognised afterwards; otherwise it is an ordinary mobile session,
+     * so typing, dictation, approvals and device actions all behave as in any conversation.
+     */
+    private suspend fun createTestSession() {
+        val title = app.getString(
+            R.string.test_session_title,
+            LocalDateTime.now().format(TEST_SESSION_STAMP),
+        )
+        AppLog.add("debug launch: new test session \"$title\"")
+        createSession(title)
     }
 
     private suspend fun refreshCurrentSession() {
@@ -823,15 +856,26 @@ class HermesController(private val app: Application) {
     private fun isStaleSwitch(generation: Int?): Boolean =
         generation != null && generation != switchGeneration
 
-    private suspend fun createSession() {
+    /**
+     * Create a session and make it the home conversation.
+     *
+     * [title] is the session's gateway title; the ordinary „Novi razgovor" passes none, which is
+     * exactly the request this method always sent. Debug launches pass the `Test · <date>` title
+     * (see [createTestSession]) so a test conversation is recognisable in the session list.
+     */
+    private suspend fun createSession(title: String? = null) {
         val client = rpc ?: return
-        AppLog.add("create session")
+        AppLog.add("create session" + if (title != null) " \"$title\"" else "")
         try {
             val result = client.call(
                 "session.create",
-                jsonObject("source" to "mobile"),
+                jsonObject(
+                    "source" to "mobile",
+                    // jsonObject drops a null value, so this is absent for a plain new chat.
+                    "title" to title,
+                ),
             )
-            applySession(result)
+            applySession(result, fallbackTitle = title)
             AppLog.add("create session -> ${result.str("session_id")}")
             _ui.update { it.copy(link = LinkState.Ready, error = null) }
         } catch (error: Exception) {
@@ -3777,6 +3821,13 @@ class HermesController(private val app: Application) {
 
     private companion object {
         const val MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024
+
+        /**
+         * The `Test · <yyyy-MM-dd HH:mm>` stamp a debug launch titles its throwaway session with.
+         * Numeric fields only, with an ASCII-digit locale: the title is a marker, not prose.
+         */
+        val TEST_SESSION_STAMP: DateTimeFormatter =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.US)
 
         /** Nine backoff waits (1+2+4+8+15×5 ≈ 90 s) before the error is shown. */
         const val MAX_CONNECT_ATTEMPTS = 10

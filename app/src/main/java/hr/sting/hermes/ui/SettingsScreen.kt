@@ -888,6 +888,27 @@ fun SettingsScreen(
                 }
 
                 SettingsPage.ADVANCED -> {
+                    // Debug builds start in their own test conversation; this is the way back for
+                    // a manual test that wants the last session resumed. Invisible in release,
+                    // where that behaviour does not exist either.
+                    if (BuildConfig.DEBUG) {
+                        Text(
+                            stringResource(R.string.test_session_section),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        ToggleRow(
+                            title = stringResource(R.string.test_session_switch),
+                            subtitle = stringResource(R.string.test_session_switch_desc),
+                            checked = draft.testSessionOnLaunch,
+                            onChange = {
+                                val updated = draft.copy(testSessionOnLaunch = it)
+                                draft = updated
+                                onApplyVoice(updated)
+                            },
+                        )
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                    }
                     Text(
                         stringResource(R.string.diagnostics),
                         style = MaterialTheme.typography.titleSmall,

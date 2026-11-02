@@ -657,6 +657,10 @@
     <string name="settings_updates_desc">Version and in-app update</string>
     <string name="settings_advanced_desc">Diagnostics, logs and sign out</string>
     <string name="settings_home_note">Changes on the other pages apply immediately; connection details are saved with Save.</string>
+    <string name="test_session_section">Debug build</string>
+    <string name="test_session_switch">Every test in a new session</string>
+    <string name="test_session_switch_desc">Debug only: each launch opens a new conversation titled Test · date and time instead of resuming the last one.</string>
+    <string name="test_session_title">Test · %1$s</string>
     <string name="test_voice_section">Test voice</string>
     <string name="activity_start_denied">Android blocked opening that screen. Open Hermes and try again. (%1$s)</string>
 </resources>

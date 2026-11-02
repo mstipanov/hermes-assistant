@@ -1,6 +1,7 @@
 package hr.sting.hermes.data
 
 import android.content.Context
+import hr.sting.hermes.BuildConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,6 +22,14 @@ data class AppSettings(
     val username: String = "",
     val password: String = "",
     val lastSessionId: String? = null,
+    /**
+     * Debug builds only: open a fresh test conversation on launch instead of resuming
+     * [lastSessionId]. The emulator app talks to the same gateway as the phone, so a resumed
+     * conversation means anything typed or dictated in a test lands in a real chat. Defaults to
+     * on in debug and off in release; release code never reads it (see
+     * `HermesController.openInitialSession`), so a release build keeps resuming the last session.
+     */
+    val testSessionOnLaunch: Boolean = BuildConfig.DEBUG,
     val ttsEnabled: Boolean = true,
     val handsFree: Boolean = false,
     val wakeWordEnabled: Boolean = false,
