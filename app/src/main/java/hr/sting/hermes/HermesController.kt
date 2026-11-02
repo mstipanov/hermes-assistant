@@ -1481,14 +1481,19 @@ class HermesController(private val app: Application) {
         drainQueue()
     }
 
-    /** The row title of [storedId] — "⚙ Tetris · razvoj" — or an empty string when it is not listed yet. */
+    /**
+     * The row title of [storedId] — "Tetris · razvoj" for a job thread, the plain title for a
+     * conversation — or an empty string when it is not listed yet. The ⚙ marker and a
+     * [hr.sting.hermes.data.JOB_ENGINE_SUFFIX] mark are display machinery, so neither reaches the
+     * thread's top bar.
+     */
     private fun sessionTitle(storedId: String): String {
         val state = _ui.value
-        state.sessions.firstOrNull { it.id == storedId }?.let { return it.title }
+        state.sessions.firstOrNull { it.id == storedId }?.let { return it.displayTitle }
         return state.jobs.asSequence()
             .flatMap { job -> job.threads.asSequence() }
             .firstOrNull { it.id == storedId }
-            ?.title
+            ?.displayTitle
             .orEmpty()
     }
 

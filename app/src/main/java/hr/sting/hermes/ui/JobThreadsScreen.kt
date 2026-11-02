@@ -48,10 +48,36 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import hr.sting.hermes.R
+import hr.sting.hermes.data.ENGINE_OPENCODE
 import hr.sting.hermes.data.JOB_MARKER
 import hr.sting.hermes.data.JobGroup
 import hr.sting.hermes.data.JobState
 import hr.sting.hermes.data.SessionRow
+
+/**
+ * The engine that executed a job thread, as a small muted chip: „opencode" when the `hermes-job`
+ * wrapper ran that thread through the OpenCode CLI. It sits beside the row, never inside the
+ * title text, so the thread's name stays exactly what the wrapper and the app both write.
+ */
+@Composable
+private fun EngineChip(engine: String) {
+    val label = when (engine) {
+        ENGINE_OPENCODE -> stringResource(R.string.job_engine_opencode)
+        else -> engine
+    }
+    Text(
+        label,
+        maxLines = 1,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .background(
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                RoundedCornerShape(6.dp),
+            )
+            .padding(horizontal = 6.dp, vertical = 1.dp),
+    )
+}
 
 /**
  * One row per job in the drawer: the ⚙ marker plus the job name, its state, how many threads it
@@ -77,13 +103,22 @@ fun JobGroupItem(
             .clickable(onClick = onClick),
     ) {
         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-            Text(
-                JOB_MARKER + job.name,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    JOB_MARKER + job.name,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
+                    // The chip keeps its width; a long job name ellipsises instead of pushing it out.
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                // The engine that ran the thread this row previews, kept out of the title text.
+                job.engine?.let { engine ->
+                    Spacer(Modifier.width(6.dp))
+                    EngineChip(engine)
+                }
+            }
             if (newest != null && newest.preview.isNotBlank()) {
                 Text(
                     newest.preview,
@@ -216,7 +251,7 @@ fun JobThreadsScreen(
 }
 
 @Composable
-private fun ThreadRow(
+internal fun ThreadRow(
     thread: SessionRow,
     current: Boolean,
     onClick: () -> Unit,
@@ -249,13 +284,22 @@ private fun ThreadRow(
             )
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    thread.threadName?.takeIf { it.isNotBlank() } ?: thread.displayTitle,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        thread.threadName?.takeIf { it.isNotBlank() } ?: thread.displayTitle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    // Only threads the wrapper handed to another engine carry this; a plain
+                    // Hermes thread renders exactly as before.
+                    thread.engine?.let { engine ->
+                        Spacer(Modifier.width(6.dp))
+                        EngineChip(engine)
+                    }
+                }
                 if (thread.preview.isNotBlank()) {
                     Text(
                         thread.preview,

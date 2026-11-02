@@ -94,24 +94,45 @@ data class QueuedMessage(
 const val JOB_MARKER = "⚙ "
 const val JOB_SEPARATOR = " · "
 
-/** A session title split into its job and thread halves. */
-data class JobThreadTitle(val job: String, val thread: String?) {
-    /** "Tetris · razvoj" — the title without the marker. */
+/**
+ * Appended to a thread's title by the `hermes-job` wrapper when it ran that thread through the
+ * OpenCode CLI instead of Hermes: "⚙ Tetris · razvoj [opencode]". The suffix is the wrapper's
+ * mark, never part of the thread's name, so it is parsed out into [JobThreadTitle.engine].
+ */
+const val JOB_ENGINE_SUFFIX = " [opencode]"
+
+/** The engine mark a thread title can carry; a plain Hermes run has none. */
+const val ENGINE_OPENCODE = "opencode"
+
+/** A session title split into its job and thread halves, plus the engine that ran it. */
+data class JobThreadTitle(val job: String, val thread: String?, val engine: String? = null) {
+    /** "Tetris · razvoj" — the title without the marker and without the engine mark. */
     val display: String get() = if (thread.isNullOrBlank()) job else job + JOB_SEPARATOR + thread
 }
 
-/** "⚙ Tetris · razvoj" → job "Tetris", thread "razvoj"; null for an ordinary conversation. */
+/**
+ * "⚙ Tetris · razvoj" → job "Tetris", thread "razvoj", no engine;
+ * "⚙ Tetris · razvoj [opencode]" → the same names plus engine "opencode";
+ * null for an ordinary conversation.
+ */
 fun parseJobThreadTitle(title: String): JobThreadTitle? {
     val trimmed = title.trim()
     if (!trimmed.startsWith(JOB_MARKER)) return null
-    val rest = trimmed.removePrefix(JOB_MARKER).trim()
+    var rest = trimmed.removePrefix(JOB_MARKER).trim()
+    if (rest.isEmpty()) return null
+    // The engine suffix comes off before the split, so neither half can carry it.
+    var engine: String? = null
+    if (rest.endsWith(JOB_ENGINE_SUFFIX, ignoreCase = true)) {
+        rest = rest.dropLast(JOB_ENGINE_SUFFIX.length).trim()
+        engine = ENGINE_OPENCODE
+    }
     if (rest.isEmpty()) return null
     // Split on the FIRST separator: a thread name may itself contain " · ".
     val split = rest.indexOf(JOB_SEPARATOR)
     val job = (if (split < 0) rest else rest.substring(0, split)).trim()
     if (job.isEmpty()) return null
     val thread = if (split < 0) null else rest.substring(split + JOB_SEPARATOR.length).trim()
-    return JobThreadTitle(job = job, thread = thread?.takeIf { it.isNotEmpty() })
+    return JobThreadTitle(job = job, thread = thread?.takeIf { it.isNotEmpty() }, engine = engine)
 }
 
 data class SessionRow(
@@ -128,6 +149,12 @@ data class SessionRow(
     val jobName: String? = null,
     /** "⚙ Tetris · razvoj" → "razvoj"; null when the title carries no thread name. */
     val threadName: String? = null,
+    /**
+     * The engine that executed this thread: "opencode" when the title carried
+     * [JOB_ENGINE_SUFFIX]; null for a plain Hermes run. Display only — the app never writes it
+     * back into a title.
+     */
+    val engine: String? = null,
     /**
      * A job session the app shows as working: its row is open AND it saw activity within
      * [ACTIVE_WINDOW_SECONDS]. Decided once, in [toSessionRow], because the job poll only
@@ -172,7 +199,12 @@ data class SessionRow(
 fun SessionRow.withTitle(newTitle: String): SessionRow {
     val title = newTitle.trim()
     val parsed = parseJobThreadTitle(title)
-    return copy(title = title, jobName = parsed?.job, threadName = parsed?.thread)
+    return copy(
+        title = title,
+        jobName = parsed?.job,
+        threadName = parsed?.thread,
+        engine = parsed?.engine,
+    )
 }
 
 /** What a job as a whole is doing, loudest thread first: a parked thread outranks a busy one. */
@@ -204,6 +236,12 @@ data class JobGroup(
 
     /** The thread that summarises the job: the most recently started one. */
     val newest: SessionRow? get() = threads.maxByOrNull { it.startedAt }
+
+    /**
+     * The engine that ran [newest] — the thread this row previews — or null when that thread is a
+     * plain Hermes run. Derived, never stored: a job's threads can be executed by different engines.
+     */
+    val engine: String? get() = newest?.engine
 
     /** Start stamp of the newest thread, used to order the jobs. */
     val lastActivity: Double get() = newest?.startedAt ?: 0.0
@@ -443,6 +481,7 @@ fun JsonObject.toSessionRow(nowSeconds: Double = System.currentTimeMillis() / 10
         lastActivityAt = lastActivityAt,
         jobName = parsed?.job,
         threadName = parsed?.thread,
+        engine = parsed?.engine,
         running = isJob && endedAt == null && SessionRow.isActive(lastActivityAt, nowSeconds),
     )
 }

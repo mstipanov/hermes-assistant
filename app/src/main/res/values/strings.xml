@@ -63,6 +63,8 @@
     </plurals>
     <string name="job_thread_new_title">New thread in %1$s</string>
     <string name="job_thread_name_hint">Thread name</string>
+    <!-- A product name, the same in every language: the wrapper appends it to a thread title. -->
+    <string name="job_engine_opencode" translatable="false">opencode</string>
     <string name="thread_fallback_title">Job thread</string>
     <string name="thread_loading">Loading the thread…</string>
     <string name="thread_empty">This thread has no messages yet.</string>
