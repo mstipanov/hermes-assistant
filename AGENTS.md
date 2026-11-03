@@ -99,3 +99,10 @@ action with "not one of [...]" while everything else keeps working.
 - `android-app-publishing` — the release loop for the family of apps
 - `development` — version numbering, beta vs release, changelog rules
 - `cloudflare-tunnel` — hostnames and Access policies
+
+## Release checklist: refresh the bundle first
+
+`bootstrap/` is what the APK hands to a stranger's Hermes, and it is a copy — it does not follow the live
+scripts by itself. Run `tools/refresh-bootstrap.sh` before bumping the version, and `tools/refresh-bootstrap.sh --check`
+in CI or before tagging; it exits 1 when the bundle has drifted from `~/.hermes/bin/hermes-job`, the
+`long-jobs` skill, the OpenCode bridge plugin or the patch.

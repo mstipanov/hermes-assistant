@@ -36,44 +36,25 @@ import base64
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path
 
-
-def _binary(env_name: str, name: str) -> str:
-    """Resolve a CLI without assuming the author's machine layout.
-
-    An explicit environment variable wins, then PATH, then the conventional install under the
-    current user's home. The returned string is only a hint: a missing binary is reported by the
-    run itself, never by this wrapper's import.
-    """
-    return (
-        os.environ.get(env_name)
-        or shutil.which(name)
-        or str(Path.home() / ".hermes" / "bin" / name)
-    )
-
-
-HERMES = _binary("HERMES_BIN", "hermes")
+HERMES = "/Users/stipanov/.hermes/hermes-agent/.hermes/bin/hermes"
 # Coding engine for a job: "hermes" (default) drives the whole task in a Hermes session; "opencode"
 # hands the task to the OpenCode CLI with no Hermes session at all (no thread, no DECISION protocol).
-OPENCODE = _binary("HERMES_JOB_OPENCODE", "opencode")
-# The OpenCode console: where the session behind a task can be opened. Unset on a server that has
-# no console; the link is then omitted instead of pointing at someone else's host.
-OPENCODE_HOST = os.environ.get("HERMES_OPENCODE_HOST", "").rstrip("/")
+OPENCODE = os.environ.get("HERMES_JOB_OPENCODE", "/opt/homebrew/bin/opencode")
+# The OpenCode console: where the session behind a task can be opened.
+OPENCODE_HOST = os.environ.get("HERMES_OPENCODE_HOST", "https://opencode.sting.hr")
 
 
 def opencode_link(session_id: str) -> str:
-    """Deep link into the OpenCode console for one session, or "" when no console is configured.
+    """Deep link into Marko's OpenCode console for one session.
 
     The console addresses a server by base64url of its own URL, padding stripped:
-    <host>/server/<b64>/session/<id>
+    https://opencode.sting.hr/server/<b64>/session/<id>
     """
-    if not OPENCODE_HOST:
-        return ""
     token = base64.urlsafe_b64encode(OPENCODE_HOST.encode()).decode().rstrip("=")
     return f"{OPENCODE_HOST}/server/{token}/session/{session_id}"
 
@@ -380,7 +361,8 @@ def run(repo: str, prompt: str, *, job_name: str | None = None,
         # An OpenCode run cannot ask: it cancels the form and (often) carries on with assumptions.
         # The bridge plugin still saw the question, so the job parks on it instead of reporting done.
         bridge = opencode_state(oc_session)
-        if bridge.get("questionPending") and job["status"] != "failed":
+        if bridge.get("questionPending") and job["status"] != "failed" \
+                and str(bridge.get("question") or "").strip().strip("<>").lower() not in ("", "question"):
             job["status"] = "needs_decision"
             job["decision"] = f"OpenCode pita: {bridge.get('question') or '(bez teksta)'}"
             job["opencode_question"] = bridge.get("question")
@@ -430,12 +412,9 @@ def records() -> list[dict]:
     out = []
     for path in STATE.glob("*.json"):
         try:
-            record = json.loads(path.read_text())
+            out.append(json.loads(path.read_text()))
         except (OSError, ValueError):
             continue
-        # config.json lives in the same directory; only status records have an id and a status.
-        if isinstance(record, dict) and record.get("id") and record.get("status"):
-            out.append(record)
     return out
 
 

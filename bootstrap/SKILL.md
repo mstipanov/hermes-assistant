@@ -41,8 +41,10 @@ park on a decision.
 - The user is on the phone and would otherwise be blocked.
 - Several independent pieces of work that could run while you keep talking.
 
-Do **not** use for: a one-file edit you can finish in a turn, or anything needing a back-and-forth
-with the user (a job cannot ask — see the DECISION protocol).
+Do **not** use for: a one-file edit you can finish in a turn. A job has no *interactive* channel, but it
+can still ask: the hermes engine parks on a `DECISION:` line, the OpenCode engine on a question form (see
+"Engine: hermes or opencode"), and either way the thread turns red in the app and a notification reaches
+the phone.
 
 ## Procedure
 
@@ -139,7 +141,7 @@ leaves the tail in the parent defeats the purpose.
 - The wrapper sends the push **after** writing the status file; a failed push never fails the job
   (`HERMES_JOB_PUSH=0` disables it).
 
-## The DECISION protocol (a job cannot ask)
+## The DECISION protocol (how a job asks)
 
 Headless runs have no approval or clarify channel and one-shot mode bypasses approvals, so a job
 must never guess. Every job prompt ends with:
@@ -153,6 +155,12 @@ whether to leave a debug build installed — or it will park the thread on one o
 answer that changes nothing the user cares about. Reserve DECISION for what changes what he gets: scope,
 behaviour, wording he will read, which designs get published. Answering a parked housekeeping question
 costs a resume plus a notification for zero information.
+
+**Ask the scope question in the launching turn, not after the job parks on it.** A planning or analysis
+job whose output hinges on one product choice („does this capability stay gone?“, „read-only forever?“)
+will read both codebases and then stop on exactly that question. If you know the answer, write it into the
+prompt; if you do not, ask the user in the same turn you launch, so the answer is already there while the
+job is still reading — otherwise the first run produces nothing but a notification.
 
 The wrapper parses that line and reports `needs_decision` (⏸) instead of `done`. Answer it with the
 wrapper — it resumes the stored session, re-reads the status and notifies again:
@@ -221,48 +229,23 @@ check the row shape the gateway actually sends, and patch the projection (a loca
 
 ## Engine: hermes or opencode
 
-`hermes-job` can run a task through the OpenCode CLI instead of a Hermes session:
+A software-development job runs through the OpenCode CLI:
 
 ```bash
 hermes-job --repo ~/IdeaProjects/x --job "X" --thread "t" --dev --prompt-file p.txt
 ```
 
-**`--dev` marks a software-development task** and picks `dev_engine` from
-`~/.hermes/state/jobs/config.json` (currently `opencode`); `--engine hermes|opencode` overrides it
-explicitly. Every software-development job is launched with `--dev` — that is the standing rule.
+`--dev` picks `dev_engine` from `~/.hermes/state/jobs/config.json`; `--engine hermes|opencode` overrides
+it. The wrapper writes a marker thread `⚙ <Job> · <Thread> [opencode]` (so the task shows under „Zadaci"
+with the chip and a console link), runs `opencode run --session ses-job-<job id>` in the repo, and writes
+the outcome back into that thread. A question parks the job as `needs_decision` and `--answer` resumes the
+same OpenCode session.
 
-What OpenCode mode does: the wrapper first writes a **marker message into a real Hermes thread** titled
-`⚙ <Job> · <Thread> [opencode]`, so the task appears under „Zadaci" in the app (with the chip) and a
-notification tap opens it; then it runs `opencode run --session ses-job-<job id> '<prompt>'` in the repo
-(ids must start with `ses`), and finally writes the outcome, the log path, the OpenCode session id and
-the console link into the same thread. OpenCode **does** ask questions — but `opencode run` is
-non-interactive, so the run answers a form with „Asked N question failed / question was cancelled" and can
-exit 0 having done nothing. The wrapper therefore parks the job as `needs_decision`: the
-`hermes-job-bridge` plugin reports a pending question first, and the run's own output is the fallback
-(`cancelled_question()` reads the text back). `hermes-job --job <id> --answer "…"` resumes the **same**
-OpenCode session, so the console and the job keep one context. A dev task that may need a decision still
-goes to `--dev`; there is no reason to keep it on hermes for that.
+Deep link, bridge plugin, `hermes-oc`, the status-from-marker rule and the question protocol:
+[`references/opencode-engine.md`](references/opencode-engine.md).
 
-The console deep link is built, not guessed: OpenCode addresses a server by base64url of its own URL with
-the padding stripped, so the link is
-`https://opencode.sting.hr/server/<b64url(host)>/session/<session id>`
-(for this host the segment is `aHR0cHM6Ly9vcGVuY29kZS5zdGluZy5ocg`). Put it in the marker messages; the
-console is behind Cloudflare Access, so only a browser session that already passed the login can open it.
-
-**A running OpenCode task is silent.** Nothing writes into the marker thread while it works, so any
-status rule based on message activity (`ended_at`, `last_activity_at`) flips the task to finished after a
-few quiet minutes even though the process is alive. Client-side status for `[opencode]` threads must come
-from the marker text — still „OpenCode izvršava…" means running, „OpenCode je završio…" means done — and
-the wrapper's own status record (`hermes-job --status`) stays the source of truth.
-
-**What the job is doing comes from the bridge plugin, not from guessing.** `~/.config/opencode/plugins/hermes-job-bridge.js`
-subscribes to the server event stream and, for sessions whose id starts `ses-job-`, writes
-`~/.hermes/state/opencode/sessions/<session>.json` plus an append-only `events.jsonl`: `state`
-(`running|question|permission|done|failed`), the question text, the console link, and `questionPending`
-when the run ended while a question was still unanswered. Read it with `hermes-oc [job-id]` instead of
-tailing the job log — an unanswered question shows as `⏸`. The plugin is not loaded until the background
-server restarts (`opencode service restart`); the first restart after an edit can throw a `service.stop`
-stack trace and still come up, so re-run it and check `opencode service status`.
+**A running OpenCode task is silent**, so status must come from the marker text, not from message
+activity — see the reference for the rule and why the activity rule lies.
 
 **Never answer a job's question on Marko's behalf.** OpenCode cancels the form in `run` mode, but the
 question was still addressed to him; answering it (e.g. resuming with `opencode run --session <id>`)
@@ -271,15 +254,22 @@ the console link and stop — `hermes-oc` gives both lines. He also gets the pho
 `opencode-notify` plugin (Telegram + deep link), so a second push is duplication, not redundancy.
 
 **A parked OpenCode job is `needs_decision`, and `--answer` drives it.** The wrapper reads the bridge
-record after every `--dev` run: `questionPending` turns the status into `needs_decision` with
-`decision = "OpenCode pita: <question>"`, and the marker turn is told to end its reply with the literal
-`DECISION: …` line — without that line the app never paints the task red („traži odluku").
-`hermes-job --job-id <id> --answer "<choice>"` branches on `engine == opencode` and resumes with
-`opencode run --session ses-job-<id> "Odgovor na tvoje pitanje: <choice>"` in the job's repo, then
-re-reads the bridge record (a question older than the answer does not count as still pending) and
-writes a closing marker turn so the DECISION line stops being the thread's last message.
+record after every `--dev` run, parks the job with `decision = "OpenCode pita: <question>"`, and
+`hermes-job --job-id <id> --answer "<choice>"` resumes `ses-job-<id>` in the job's repo, then closes the
+thread with a marker turn so the DECISION line stops being its last message.
 
-Use plain `hermes` (no `--dev`) when the task needs review, a decision, or heavy Hermes tooling.
+Use plain `hermes` (no `--dev`) only when the task needs Hermes-side tooling — vision checks, Home
+Assistant, the phone, files that only exist on this Mac — or when the deliverable is a review or an
+analysis rather than code. **"It might need a decision" is not a reason to pick hermes** (a `--dev` run
+parks on the question and `--answer` resumes it in the same session), and **neither is "it needs a
+careful UI judgement plus emulator screenshots"** — an OpenCode job installs, taps and screenshots the
+same as a Hermes one. When you do deviate, say in one line why, before the job reports.
+
+**`exit 0` from an OpenCode run proves nothing.** A cancelled question, an assumed answer or an agent that
+gave up all end with status 0, and the wrapper then reports `done` for a tree that never changed (a
+test job asked for a colour, got the form cancelled, wrote no file at all — and looked successful).
+Verify the artifact after every `--dev` job: the file, the commit, the build output, `git status` in the
+repo. Never report an OpenCode task as finished from its exit code alone.
 
 ## Pitfalls
 

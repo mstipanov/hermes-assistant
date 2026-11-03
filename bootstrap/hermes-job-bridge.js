@@ -24,11 +24,9 @@ const SESSIONS = join(STATE, "sessions")
 const EVENTS = join(STATE, "events.jsonl")
 const JOBS = join(homedir(), ".hermes", "state", "jobs")
 
-// The console addresses a server by base64url of its URL, padding stripped. A server without
-// HERMES_OPENCODE_HOST has no console, so the bridge simply records no link.
+// The console addresses a server by base64url of its URL, padding stripped.
 function consoleLink(sessionID) {
-  const host = (process.env.HERMES_OPENCODE_HOST || "").replace(/\/+$/, "")
-  if (!host) return ""
+  const host = process.env.HERMES_OPENCODE_HOST || "https://opencode.sting.hr"
   const key = Buffer.from(new URL(host).origin)
     .toString("base64")
     .replace(/=+$/, "")
