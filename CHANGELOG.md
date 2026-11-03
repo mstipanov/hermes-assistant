@@ -1,5 +1,11 @@
 # Hermes Assistant
 
+## 0.58
+- **Postavke glasa su pregrupirane.** Stanje u jednoj liniji („Sluša: da · Glas: Android · Prepoznavanje: Google"), pa grupe Slušanje / Glas asistenta (TTS) / Prepoznavanje (STT); test i dijagnostika su sklopljeni i pamte stanje. Podređeni prekidači se sive dok je „Slušaj Hey Hermes" isključen, ali vrijednosti ostaju.
+- **Aplikacija predaje svoje zadatke Hermesu na koji je spojena.** Settings → „Postavi na ovaj Hermes" pošalje jednu poruku s bundleom (hermes-job, long-jobs skill, OpenCode bridge, patch); agent ih instalira uz provjere i javi što je napisao, preskočio i što treba tebi. Dijalog na hrvatskom, s objašnjenjem po datoteci i uputom kako se poništi.
+- **Zadatak koji izvršava OpenCode ne piše više „gotovo" dok proces radi** — status se čita iz marker poruke u niti, ne iz tišine.
+- Bundle se više ne može ostariti tiho: `tools/refresh-bootstrap.sh` povlači žive skripte, `--check` pada na razliku.
+
 ## 0.57
 - **Permissions are handled inside the app.** A device action that needs an Android permission now says what it needs and asks for it; Settings → Action permissions has a "Dozvole sustava" section listing every permission with its live state and a button that requests it or opens the right system page.
 - **"Hey Hermes" has its own switch**, independent of hands-free: off means no keyword spotter, no foreground service and no notification, while dictation by button keeps working.
