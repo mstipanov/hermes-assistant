@@ -3,6 +3,9 @@
 Beta builds ship features before they reach the stable release. The app keeps the same package and
 is signed with the same key, so installing a beta replaces the stable build on your phone.
 
+## 0.58-beta2
+- Bundle koji se predaje Hermesu osvježen je iz živih skripti (hermes-job s popravkom lažnih pitanja, aktualni long-jobs skill i OpenCode bridge). Bundle se više ne može ostariti tiho: `tools/refresh-bootstrap.sh` povlači žive datoteke, a `--check` pada ako se raziđu.
+
 ## 0.58-beta1
 - Postavke glasa su pregrupirane: sažetak stanja u jednoj liniji, grupe Slušanje / Glas asistenta (TTS) / Prepoznavanje (STT), a test i dijagnostika su sklopljeni.
 - Aplikacija sad može predati svoje zadatke Hermesu na koji je spojena: Settings → „Postavi na ovaj Hermes" pošalje jednu poruku s bundleom (hermes-job, long-jobs skill, OpenCode bridge, patch) i agent ih sam instalira uz provjere.
