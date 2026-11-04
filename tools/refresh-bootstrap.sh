@@ -43,15 +43,24 @@ for entry in "${FILES[@]}"; do
 done
 
 # VERSION mirrors the app's versionName/versionCode, read from the same Gradle file the build uses.
+# A beta build records the suffix the APK carries, in the same shape the hand-over dialog shows:
+# `BETA_NUMBER=5 ./tools/refresh-bootstrap.sh` writes "0.59-beta5 (88)". Without the variable the
+# plain form is written, and `--check` accepts either, because the bundle's identity is the
+# versionName plus the versionCode — the -beta<N> suffix is build metadata.
 GRADLE="$REPO/app/build.gradle.kts"
 VNAME=$(grep -oE 'versionName = "[^"]+"' "$GRADLE" | head -1 | sed -E 's/.*"([^"]+)"/\1/')
 VCODE=$(grep -oE 'versionCode = [0-9]+' "$GRADLE" | head -1 | grep -oE '[0-9]+')
-EXPECTED="$VNAME ($VCODE)"
-if [ "$(cat "$DEST/VERSION" 2>/dev/null)" = "$EXPECTED" ]; then
-  printf 'same     %-28s %s\n' "VERSION" "$EXPECTED"
-elif [ "$CHECK" = "1" ]; then
+SUFFIX=""
+[ -n "${BETA_NUMBER:-}" ] && SUFFIX="-beta$BETA_NUMBER"
+EXPECTED="$VNAME$SUFFIX ($VCODE)"
+CURRENT="$(cat "$DEST/VERSION" 2>/dev/null || true)"
+if [ "$CURRENT" = "$EXPECTED" ]; then
+  printf 'same     %-28s %s\n' "VERSION" "$CURRENT"
+elif [ -z "$SUFFIX" ] && [[ "$CURRENT" =~ ^"$VNAME"-beta[0-9]+\ \("$VCODE"\)$ ]]; then
+  printf 'same     %-28s %s\n' "VERSION" "$CURRENT"
+elif [ "$CHECK" = '1' ]; then
   drift=1
-  printf 'DRIFT    %-28s bundle=%s app=%s\n' "VERSION" "$(cat "$DEST/VERSION" 2>/dev/null)" "$EXPECTED"
+  printf 'DRIFT    %-28s bundle=%s app=%s\n' "VERSION" "$CURRENT" "$EXPECTED"
 else
   printf '%s\n' "$EXPECTED" >"$DEST/VERSION"
   printf 'updated  %-28s %s\n' "VERSION" "$EXPECTED"
