@@ -116,6 +116,7 @@ import hr.sting.hermes.data.LinkState
 import hr.sting.hermes.data.MessageRole
 import hr.sting.hermes.data.PendingAttachment
 import hr.sting.hermes.data.SessionRow
+import hr.sting.hermes.data.ThreadReturn
 import hr.sting.hermes.util.AssistantSettings
 import hr.sting.hermes.voice.VoiceDiagnostics
 import kotlinx.coroutines.launch
@@ -128,7 +129,9 @@ fun ChatScreen(
     onNewChat: () -> Unit,
     onSelectSession: (String) -> Unit,
     onRenameSession: (String, String) -> Unit,
-    onOpenThread: (String) -> Unit,
+    onOpenThread: (String, ThreadReturn) -> Unit,
+    onOpenJob: (String) -> Unit,
+    onCloseJob: () -> Unit,
     onCreateJobThread: (String, String) -> Unit,
     onOpenSettings: () -> Unit,
     onInput: (String) -> Unit,
@@ -165,8 +168,9 @@ fun ChatScreen(
     // The service banner is dismissible: after a few starts the user knows where it lives, and the
     // line must not keep eating the top of the conversation.
     var voiceBannerDismissed by rememberSaveable { mutableStateOf(false) }
-    // The job whose thread list is open, by group key so a list refresh does not close it.
-    var openJob by rememberSaveable { mutableStateOf<String?>(null) }
+    // Scroll position of the job thread list: it is remembered here, above the sheet, so opening
+    // a thread and coming back lands on the same rows instead of the top.
+    val jobListState = rememberLazyListState()
     val voiceDiag by VoiceDiagnostics.state.collectAsStateWithLifecycle()
     val inputFocus = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -256,11 +260,11 @@ fun ChatScreen(
                     onRenameSession = onRenameSession,
                     onOpenJob = { key ->
                         scope.launch { drawerState.close() }
-                        openJob = key
+                        onOpenJob(key)
                     },
                     onOpenThread = { id ->
                         scope.launch { drawerState.close() }
-                        onOpenThread(id)
+                        onOpenThread(id, ThreadReturn.CHAT)
                     },
                     onSettings = {
                         scope.launch { drawerState.close() }
@@ -482,20 +486,19 @@ fun ChatScreen(
 
     // The job screen sits above the chat: picking a thread opens it in its own view (the home
     // conversation stays untouched behind it), and a new thread is created as the home session.
-    val openJobGroup = openJob?.let { key -> state.jobs.firstOrNull { it.key == key } }
+    // The list itself stays in the controller state, so the thread's back returns to the same job.
+    val openJobGroup = state.openJob?.let { key -> state.jobs.firstOrNull { it.key == key } }
     if (openJobGroup != null) {
         JobThreadsScreen(
             job = openJobGroup,
             currentStoredId = state.currentStoredId,
-            onSelectThread = { id ->
-                openJob = null
-                onOpenThread(id)
-            },
+            listState = jobListState,
+            onSelectThread = { id -> onOpenThread(id, ThreadReturn.SHEET) },
             onCreateThread = { jobName, threadName ->
-                openJob = null
+                onCloseJob()
                 onCreateJobThread(jobName, threadName)
             },
-            onDismiss = { openJob = null },
+            onDismiss = onCloseJob,
             openCodeLinks = state.opencodeLinks,
         )
     }

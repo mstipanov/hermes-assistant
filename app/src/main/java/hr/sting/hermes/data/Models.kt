@@ -381,6 +381,23 @@ data class ThreadState(
     val historyFailed: Boolean = false,
 )
 
+/**
+ * Where leaving an open job thread lands.
+ *
+ * [SHEET] means the thread was opened from a job's thread list, so back returns to that list;
+ * [CHAT] means it was opened from the chat itself (a notification, a drawer link), so back
+ * returns to the conversation the user was in.
+ */
+enum class ThreadReturn { CHAT, SHEET }
+
+/**
+ * The job list the chat shows after a thread closes: the job the thread was opened from, or null
+ * when it was opened from the chat or a notification. Null also means the sheet cannot be
+ * restored (there was no open job), so the only safe target is the chat.
+ */
+fun jobListToReturnTo(returnTo: ThreadReturn, openJob: String?): String? =
+    if (returnTo == ThreadReturn.SHEET) openJob else null
+
 data class UpdateUiState(
     val checking: Boolean = false,
     val available: UpdateInfo? = null,
@@ -434,6 +451,14 @@ data class HermesUiState(
     val running: Boolean = false,
     /** The job thread opened on top of the home conversation; null on the normal chat. */
     val thread: ThreadState? = null,
+    /** Where closing [thread] returns: the job list it came from, or the chat. */
+    val threadReturn: ThreadReturn = ThreadReturn.CHAT,
+    /**
+     * The job whose thread list is open over the chat, by [JobGroup.key]; null when it is closed.
+     * Kept here rather than in the chat composable so a round-trip into a thread — which replaces
+     * that composable — returns to the same list.
+     */
+    val openJob: String? = null,
     val approval: ApprovalPrompt? = null,
     val clarify: ClarifyPrompt? = null,
     val deviceConfirm: DeviceActionPrompt? = null,

@@ -17,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,6 +90,10 @@ class MainActivity : ComponentActivity() {
                 var mode by rememberSaveable {
                     mutableStateOf(core.ui.value.settings.defaultView)
                 }
+                // The chat is replaced in composition by a job thread. Remember its saveable state
+                // — the job sheet's scroll position and the drawer's section toggles — so coming
+                // back from a thread resumes the list where it was instead of rebuilding it.
+                val chatState = rememberSaveableStateHolder()
 
                 // The single place a system permission dialog is launched from.
                 val permissionRequest = state.permissionRequest
@@ -231,38 +236,42 @@ class MainActivity : ComponentActivity() {
                             onInstallBootstrap = core::installJobBundle,
                         )
 
-                        mode == "chat" -> ChatScreen(
-                            state = state,
-                            onConnect = core::connect,
-                            onNewChat = core::newChat,
-                            onSelectSession = core::selectSession,
-                            onRenameSession = core::renameSession,
-                            onOpenThread = core::openThread,
-                            onCreateJobThread = core::createJobThread,
-                            onOpenSettings = core::openSettings,
-                            onInput = core::updateInput,
-                            onSend = { core.sendMessage() },
-                            onStop = core::interrupt,
-                            onMic = core::startVoice,
-                            onFinishVoice = core::finishVoice,
-                            onApprove = core::approve,
-                            onConfirmDeviceAction = core::confirmDeviceAction,
-                            onClarify = core::answerClarify,
-                            onDismissRequest = core::dismissRequest,
-                            onClearMessage = core::clearError,
-                            onEnableWakeWord = core::enableWakeWord,
-                            onStartVoiceService = core::startVoiceService,
-                            onAddAttachment = core::addAttachment,
-                            onRemoveAttachment = core::removeAttachment,
-                            onRemoveQueued = core::removeQueued,
-                            onFileRetry = core::retryFile,
-                            onLoadOlder = core::loadOlderMessages,
-                            onRefreshHistory = core::refreshTranscript,
-                            onBackToVoice = {
-                                core.stopVoice()
-                                mode = "voice"
-                            },
-                        )
+                        mode == "chat" -> chatState.SaveableStateProvider("chat") {
+                            ChatScreen(
+                                state = state,
+                                onConnect = core::connect,
+                                onNewChat = core::newChat,
+                                onSelectSession = core::selectSession,
+                                onRenameSession = core::renameSession,
+                                onOpenThread = core::openThread,
+                                onOpenJob = core::openJob,
+                                onCloseJob = core::closeJob,
+                                onCreateJobThread = core::createJobThread,
+                                onOpenSettings = core::openSettings,
+                                onInput = core::updateInput,
+                                onSend = { core.sendMessage() },
+                                onStop = core::interrupt,
+                                onMic = core::startVoice,
+                                onFinishVoice = core::finishVoice,
+                                onApprove = core::approve,
+                                onConfirmDeviceAction = core::confirmDeviceAction,
+                                onClarify = core::answerClarify,
+                                onDismissRequest = core::dismissRequest,
+                                onClearMessage = core::clearError,
+                                onEnableWakeWord = core::enableWakeWord,
+                                onStartVoiceService = core::startVoiceService,
+                                onAddAttachment = core::addAttachment,
+                                onRemoveAttachment = core::removeAttachment,
+                                onRemoveQueued = core::removeQueued,
+                                onFileRetry = core::retryFile,
+                                onLoadOlder = core::loadOlderMessages,
+                                onRefreshHistory = core::refreshTranscript,
+                                onBackToVoice = {
+                                    core.stopVoice()
+                                    mode = "voice"
+                                },
+                            )
+                        }
 
                         else -> AudioOnlyScreen(
                             state = state,

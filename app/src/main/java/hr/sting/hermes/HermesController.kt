@@ -40,7 +40,9 @@ import hr.sting.hermes.data.PermissionPrompt
 import hr.sting.hermes.data.PermissionRequestEvent
 import hr.sting.hermes.data.QueuedMessage
 import hr.sting.hermes.data.SessionRow
+import hr.sting.hermes.data.ThreadReturn
 import hr.sting.hermes.data.ThreadState
+import hr.sting.hermes.data.jobListToReturnTo
 import hr.sting.hermes.data.ENGINE_OPENCODE
 import hr.sting.hermes.data.hasJobMarker
 import hr.sting.hermes.data.JOB_MARKER
@@ -1468,6 +1470,17 @@ class HermesController(private val app: Application) {
      */
     val threadOpen: Boolean get() = _ui.value.thread != null
 
+    /** Open the thread list of the job with [jobKey] over the chat. */
+    fun openJob(jobKey: String) {
+        if (jobKey.isBlank()) return
+        _ui.update { it.copy(openJob = jobKey) }
+    }
+
+    /** Close the job's thread list and go back to the chat. */
+    fun closeJob() {
+        _ui.update { if (it.openJob == null) it else it.copy(openJob = null) }
+    }
+
     /**
      * Open a job thread over the home conversation.
      *
@@ -1479,8 +1492,12 @@ class HermesController(private val app: Application) {
      * A home turn still running is stopped first: its deltas would otherwise stream into a frozen
      * snapshot nobody sees, and the server would keep spending tokens on a reply the user cannot
      * read until the thread closes.
+     *
+     * [from] records where back must land: [ThreadReturn.SHEET] when the thread was picked from a
+     * job's thread list, [ThreadReturn.CHAT] for a notification or any other entry point. A thread
+     * opened from the chat also drops a list left over from before, so its back goes to the chat.
      */
-    fun openThread(storedId: String) {
+    fun openThread(storedId: String, from: ThreadReturn = ThreadReturn.CHAT) {
         val id = storedId.trim()
         if (id.isEmpty()) return
         val state = _ui.value
@@ -1517,6 +1534,10 @@ class HermesController(private val app: Application) {
         _ui.update {
             it.copy(
                 thread = ThreadState(storedId = id, title = title, loading = true),
+                threadReturn = from,
+                // The list stays behind a thread opened from it; any other entry point returns
+                // to the chat, so a list left open earlier must not reappear on the way back.
+                openJob = jobListToReturnTo(from, it.openJob),
                 // The visible queue is the thread's now; the home queue waits in the snapshot.
                 queued = emptyList(),
             )
@@ -1543,11 +1564,20 @@ class HermesController(private val app: Application) {
         switchGeneration++
         AppLog.add("close thread -> home ${snapshot?.storedId}")
         _ui.update { state ->
+            // A thread picked from a job list reveals that same list again; every other entry
+            // point (a notification, a drawer link) lands on the chat.
+            val returnJob = jobListToReturnTo(state.threadReturn, state.openJob)
             if (snapshot == null) {
-                state.copy(thread = null)
+                state.copy(
+                    thread = null,
+                    threadReturn = ThreadReturn.CHAT,
+                    openJob = returnJob,
+                )
             } else {
                 state.copy(
                     thread = null,
+                    threadReturn = ThreadReturn.CHAT,
+                    openJob = returnJob,
                     currentRuntimeId = snapshot.runtimeId,
                     currentStoredId = snapshot.storedId,
                     title = snapshot.title,

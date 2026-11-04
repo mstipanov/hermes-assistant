@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -203,6 +205,8 @@ private fun threadStatus(thread: SessionRow): String = when {
 fun JobThreadsScreen(
     job: JobGroup,
     currentStoredId: String?,
+    /** Hoisted by the chat so a thread round-trip returns to the same scroll position. */
+    listState: LazyListState = rememberLazyListState(),
     onSelectThread: (String) -> Unit,
     onCreateThread: (String, String) -> Unit,
     onDismiss: () -> Unit,
@@ -262,6 +266,7 @@ fun JobThreadsScreen(
                     Text(stringResource(R.string.new_session))
                 }
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                 ) {
