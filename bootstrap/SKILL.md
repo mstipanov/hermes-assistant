@@ -321,6 +321,18 @@ repo. Never report an OpenCode task as finished from its exit code alone.
   question, and the stale marker thread keeps the task red until a closing marker turn (no decision
   line) lands in it. When the recorded `decision` text starts mid-sentence, read the job log's tail
   before answering — otherwise you answer a fragment.
+- **The OpenCode bridge can report a placeholder question too.** A `--dev` run whose form was cancelled
+  sometimes leaves `questionPending: true` with `question` literally `"<question>"`, parking a job that
+  actually finished. The wrapper now ignores a bridge question that strips to `<question>`/`question`, but
+  when a record is already stuck that way: read the log tail, confirm the work landed, then set
+  `status: done` in `~/.hermes/state/jobs/<id>.json` rather than spending an `--answer` turn on it.
+- **Stale red rows are repaired with a message, not a rebuild.** A thread whose last message still
+  carries `DECISION:` keeps painting red until something newer lands in it. Insert one closing message
+  that contains no DECISION line —
+  `insert into messages (session_id, role, content, timestamp) values ('<id>', 'assistant',
+  'Završeno.\n[hermes-job status: done]', strftime('%s','now'))` in `~/.hermes/state.db` — and the client
+  reads the token on its next 60 s poll. Do this only after checking the job's own status file says
+  `done`; the row is a display bug, not evidence the work finished.
 - **A marker thread is bound to its repo.** It stores the repo as its working folder, so reusing the same
   job/thread name against a different (or deleted) directory makes the next marker turn fail with
   “This chat's working folder no longer exists”. Use a stable repo path per job/thread, and a new

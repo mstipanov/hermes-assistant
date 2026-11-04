@@ -3,6 +3,9 @@
 Beta builds ship features before they reach the stable release. The app keeps the same package and
 is signed with the same key, so installing a beta replaces the stable build on your phone.
 
+## 0.59-beta2
+- **Popravljena back navigacija za sve ulaze iz liste.** Nit otvorena iz hamburger popisa sesija ili iz „Zadataka" vraća se u taj isti popis na isto mjesto; notifikacijski ulaz i dalje vraća u razgovor. (beta1 je popravljala samo jedan ulaz, ostali su i dalje padali u chat.)
+
 ## 0.59-beta1
 - **Back iz zadatka vraća u listu zadataka**, na isto mjesto gdje si bio; tek sljedeći back vodi u razgovor. Notifikacijski ulaz i dalje vraća u razgovor.
 - **Status zadatka se čita iz oznake koju piše hermes-job** (`[hermes-job status: …]`), pa nit koja je završena više ne stoji crvena zbog stare `DECISION:` linije. Stara pravila ostaju kao rezerva kad oznake nema.
