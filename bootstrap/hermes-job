@@ -99,6 +99,21 @@ def cancelled_question(output: str) -> str:
     return text[-400:]
 
 
+def parse_decision(output: str) -> str | None:
+    """The job's own closing DECISION line, never a placeholder echoed from a file it read.
+
+    Only the last `DECISION_TAIL_LINES` lines can be the reply's ending, and the literal template
+    ("<question>") is never a question — it is the protocol text from the runner or the skill.
+    """
+    tail = "\n".join((output or "").strip().splitlines()[-DECISION_TAIL_LINES:])
+    for match in reversed(list(DECISION_RE.finditer(tail))):
+        text = match.group(1).strip()
+        if text.strip("<>. ").strip().lower() in DECISION_PLACEHOLDERS:
+            continue
+        return text
+    return None
+
+
 ENGINES = ("hermes", "opencode")
 ENGINE_MARK = " [opencode]"
 STATE = Path.home() / ".hermes/state/jobs"
@@ -109,6 +124,11 @@ HERMES_PUSH = os.environ.get("HERMES_PUSH_BIN", str(Path.home() / ".hermes/bin/h
 SESSION_RE = re.compile(r"^Session:\s+(\S+)", re.MULTILINE)
 DECISION_RE = re.compile(r"^\s*DECISION:\s*(.+)$", re.MULTILINE)
 THREAD_ICON = "⚙"
+# A real DECISION closes the reply; anything deeper is an echo. The runner's own docstring and the
+# long-jobs skill both spell the protocol out as "DECISION: <question>", so a job that reads either
+# file would otherwise park on the placeholder instead of reporting done.
+DECISION_TAIL_LINES = 15
+DECISION_PLACEHOLDERS = {"", "question", "pitanje"}
 THREAD_SEP = " · "
 DEFAULT_THREAD = "glavni"
 ICONS = {"done": "✅", "failed": "❌", "needs_decision": "⏸"}
@@ -143,13 +163,25 @@ def default_engine(*, dev: bool = False) -> str:
     return _engine_value("dev_engine", "opencode") if dev else _engine_value("engine", "hermes")
 
 
-def marker_turn(repo: str, session_title: str, text: str) -> str:
+def status_token(status: str) -> str:
+    """A machine-readable status the app can trust.
+
+    The app used to infer "waiting for a decision" from a DECISION: line being last, which stayed true
+    long after the job was resolved. The wrapper now states the status itself, in the message it writes
+    (not the model's reply, which paraphrases).
+    """
+    return f"[hermes-job status: {status}]"
+
+
+def marker_turn(repo: str, session_title: str, text: str, status: str | None = None) -> str:
     """Write one message into the job's Hermes thread and return the session id it reports.
 
     A task executed by OpenCode has no Hermes session of its own, so the wrapper keeps a *marker*
     thread: the app lists it under "Zadaci" (with the ``[opencode]`` chip) and a notification tap opens
     it. Two cheap turns per task — one when OpenCode starts, one with the outcome.
     """
+    if status:
+        text = f"{text}\n\n{status_token(status)}"
     cmd = [HERMES, "chat", "-c", session_title, "--create-if-missing", "--oneshot",
            "--source", "cli", "--in", repo, "-q", text]
     try:
@@ -305,7 +337,8 @@ def run(repo: str, prompt: str, *, job_name: str | None = None,
             repo, session_title,
             "Marker nit: kodiranje izvrsava OpenCode, ne ti. Ne radi nista i ne koristi alate — "
             f"odgovori samo jednom recenicom. OpenCode sesija: {oc_session}. "
-            f"Konzola: {opencode_link(oc_session)}")
+            f"Konzola: {opencode_link(oc_session)}",
+            status="running")
         if marker:
             job["session_id"] = marker
             write_status(job)
@@ -340,9 +373,9 @@ def run(repo: str, prompt: str, *, job_name: str | None = None,
     session = SESSION_RE.search(output)
     if session:
         job["session_id"] = session.group(1)
-    decision = DECISION_RE.search(output)
+    decision = parse_decision(output)
     if decision:
-        job["decision"] = decision.group(1).strip()
+        job["decision"] = decision
         job["status"] = "needs_decision"
     elif job["status"] != "failed":
         job["status"] = "done" if job["exit"] == 0 else "failed"
@@ -385,7 +418,8 @@ def run(repo: str, prompt: str, *, job_name: str | None = None,
             "alate — samo prenesi ovo korisniku u dvije recenice.%s\n\nLog: %s\nOpenCode sesija: %s\n"
             "Konzola: %s\n\nZadnjih par linija:\n%s"
             % (job["status"], job.get("duration_s"), job["exit"], asked, log_path, oc_session,
-               opencode_link(oc_session), tail))
+               opencode_link(oc_session), tail),
+            status=job["status"])
 
     body = output.strip()
     if len(body) > 1200:
@@ -493,7 +527,8 @@ def answer_opencode(job: dict, text: str) -> int:
             "Marker nit: odgovoreno je na OpenCode pitanje (status: %s). Ne radi nista i ne koristi "
             "alate — prenesi u jednoj recenici.%s"
             % (job["status"],
-               f"\nNovo pitanje čeka odgovor: {job['decision']}" if job["decision"] else ""))
+               f"\nNovo pitanje čeka odgovor: {job['decision']}" if job["decision"] else ""),
+            status=job["status"])
     lines = summary_headline(job)
     if job["decision"]:
         lines.append(f"ODLUKA: {job['decision']}")
@@ -529,9 +564,9 @@ def answer(job_id: str | None, job_name: str | None, thread: str | None, text: s
     job["exit"] = proc.returncode
     job["finished"] = time.time()
     job["duration_s"] = round(job["finished"] - started)
-    decision = DECISION_RE.search(output)
+    decision = parse_decision(output)
     if decision:
-        job["decision"] = decision.group(1).strip()
+        job["decision"] = decision
         job["status"] = "needs_decision"
     else:
         job["decision"] = None

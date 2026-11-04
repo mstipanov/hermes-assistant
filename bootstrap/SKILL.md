@@ -149,6 +149,12 @@ must never guess. Every job prompt ends with:
 > If you need a decision from the user, end your reply with a line `DECISION: <question>` instead
 > of guessing.
 
+**That line is protocol the wrapper appends; never let it into a job's own output.** A job that reads
+`~/.hermes/bin/hermes-job` or this skill (or echoes its prompt) prints the literal placeholder, and an
+old runner parked the whole job on `"<question>"`. The parser now reads only the last 15 lines and
+drops the placeholder text, so a deeper echo cannot park a job — but a prompt that pastes the template
+unquoted still teaches the job to end on it.
+
 **A DECISION is for a product choice, not for housekeeping.** Name in the prompt which low-stakes details
 the job may settle itself — emulator/test-device state, formatting, two equivalent implementations,
 whether to leave a debug build installed — or it will park the thread on one of them and wait for an
@@ -209,9 +215,16 @@ Statuses: `running`, `done`, `failed`, `needs_decision`.
 `hermes-job --list` and answer with the job, thread and id in one line. A re-launch opens a parallel
 agent over the same files and both claim the thread.
 
-The phone's session switcher shows the same jobs under **Zadaci**: `radi` while `ended_at` is null,
-`gotovo` when it is set, and a red **`traži odluku`** when the job's last message carries a
-`DECISION:` line. That view is a list, not an alert — the Telegram message is what reaches the user
+The phone's session switcher shows the same jobs under **Zadaci**. The wrapper states the status itself:
+every marker message it writes ends with a machine-readable line
+
+    [hermes-job status: running|done|failed|needs_decision]
+
+and the client maps that token to `radi` / `gotovo` / `neuspjelo` / `traži odluku`. **Prefer the token over
+anything inferred from prose**, because prose statuses go stale: a `DECISION:` line stays in a thread's last
+message long after the question was answered, so a row keyed on it reads red forever. Fall back to
+`DECISION:`/marker text (and only then to `ended_at`) for threads written before the token existed. That
+view is a list, not an alert — the Telegram message is what reaches the user
 while he is doing something else.
 
 The list is a **snapshot**, so a finished job keeps reading `radi` until the app refreshes it. The
@@ -302,9 +315,12 @@ repo. Never report an OpenCode task as finished from its exit code alone.
   fighting the version bump the first run already made. The same check applies to a **timeout**: the
   wrapper's `--answer` resume gives up after an hour with exit 1, but the run may have finished its
   edits and committed minutes earlier — the repo, not the exit code, tells you what happened.
-- **A DECISION can be recorded as prompt echo.** When the recorded `decision` text starts mid-sentence or
-  quotes the prompt's own closing line, the job misfiled it: read the tail of the job log for the real
-  question before answering, or you answer a fragment.
+- **A DECISION can be recorded as prompt echo.** `parse_decision` only reads the last 15 lines and
+  ignores `<question>`/`question`, so the runner's own docstring is no longer mistaken for a question.
+  Records written before that fix can still carry `"<question>"`: they report `done` with no
+  question, and the stale marker thread keeps the task red until a closing marker turn (no decision
+  line) lands in it. When the recorded `decision` text starts mid-sentence, read the job log's tail
+  before answering — otherwise you answer a fragment.
 - **A marker thread is bound to its repo.** It stores the repo as its working folder, so reusing the same
   job/thread name against a different (or deleted) directory makes the next marker turn fail with
   “This chat's working folder no longer exists”. Use a stable repo path per job/thread, and a new

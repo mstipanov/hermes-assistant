@@ -3,6 +3,10 @@
 Beta builds ship features before they reach the stable release. The app keeps the same package and
 is signed with the same key, so installing a beta replaces the stable build on your phone.
 
+## 0.59-beta1
+- **Back iz zadatka vraća u listu zadataka**, na isto mjesto gdje si bio; tek sljedeći back vodi u razgovor. Notifikacijski ulaz i dalje vraća u razgovor.
+- **Status zadatka se čita iz oznake koju piše hermes-job** (`[hermes-job status: …]`), pa nit koja je završena više ne stoji crvena zbog stare `DECISION:` linije. Stara pravila ostaju kao rezerva kad oznake nema.
+
 ## 0.58-beta2
 - Bundle koji se predaje Hermesu osvježen je iz živih skripti (hermes-job s popravkom lažnih pitanja, aktualni long-jobs skill i OpenCode bridge). Bundle se više ne može ostariti tiho: `tools/refresh-bootstrap.sh` povlači žive datoteke, a `--check` pada ako se raziđu.
 
