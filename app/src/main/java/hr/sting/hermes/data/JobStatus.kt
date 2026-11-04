@@ -100,20 +100,34 @@ private fun statusFromToken(folded: List<String>): JobStatus? {
     return null
 }
 
-/** The pre-token rules, applied to the whole recent window. */
+/**
+ * The pre-token rules, applied per message from newest to oldest.
+ *
+ * Searching the whole window as one blob let an old DECISION line outlive the closing markers
+ * below it, so a finished thread stayed red forever. The newest message that carries a marker
+ * is the truth: its decision check comes first because a parked run's closing marker carries
+ * both a decision and „završio". A marker-carrying message that matches none of the three
+ * states is skipped, and only a window with no markers at all falls back to the activity rule.
+ */
 private fun markerStatus(
     folded: List<String>,
     endedAt: Double?,
     lastActivityAt: Double?,
     now: Double,
 ): JobStatus {
-    val text = folded.joinToString("\n")
-    return when {
-        hasDecisionMarker(text) -> JobStatus.NEEDS_DECISION
-        DONE_MARKERS.any { text.contains(it) } -> JobStatus.DONE
-        RUNNING_MARKERS.any { text.contains(it) } -> JobStatus.RUNNING
-        else -> legacyStatus(endedAt, lastActivityAt, now)
+    for (message in folded.asReversed()) {
+        val status = markerMessageStatus(message)
+        if (status != null) return status
     }
+    return legacyStatus(endedAt, lastActivityAt, now)
+}
+
+/** The status one message states, or null when it carries no marker we understand. */
+private fun markerMessageStatus(folded: String): JobStatus? = when {
+    hasDecisionMarker(folded) -> JobStatus.NEEDS_DECISION
+    DONE_MARKERS.any { folded.contains(it) } -> JobStatus.DONE
+    RUNNING_MARKERS.any { folded.contains(it) } -> JobStatus.RUNNING
+    else -> null
 }
 
 private fun hasDecisionMarker(folded: String): Boolean =
