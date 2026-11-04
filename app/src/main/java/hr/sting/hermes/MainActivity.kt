@@ -245,7 +245,7 @@ class MainActivity : ComponentActivity() {
                                 onSelectSession = core::selectSession,
                                 onRenameSession = core::renameSession,
                                 onOpenThread = { id, from -> core.openThread(id, from) },
-                                onOpenJob = core::openJob,
+                                onOpenJob = { key, fromDrawer -> core.openJob(key, fromDrawer) },
                                 onCloseJob = core::closeJob,
                                 onOpenDrawer = core::openDrawer,
                                 onCloseDrawer = core::closeDrawer,

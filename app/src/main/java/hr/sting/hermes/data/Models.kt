@@ -433,10 +433,16 @@ data class ListReturn(val openJob: String? = null, val drawerOpen: Boolean = fal
  * thread opened from [returnTo] closes. A [ThreadReturn.SHEET] without an open job cannot restore
  * a list, so it falls back to the chat.
  */
-fun listToReturnTo(returnTo: ThreadReturn, openJob: String?): ListReturn = when (returnTo) {
+fun listToReturnTo(
+    returnTo: ThreadReturn,
+    openJob: String?,
+    drawerOpen: Boolean = false,
+): ListReturn = when (returnTo) {
     ThreadReturn.CHAT -> ListReturn()
-    ThreadReturn.SHEET -> ListReturn(openJob = openJob)
-    ThreadReturn.DRAWER -> ListReturn(drawerOpen = true)
+    // The job sheet can sit on top of the drawer, so both levels are restored: back from the thread
+    // lands on the job's thread list, and back from there reveals the drawer it was opened from.
+    ThreadReturn.SHEET -> ListReturn(openJob = openJob, drawerOpen = drawerOpen)
+    ThreadReturn.DRAWER -> ListReturn(openJob = openJob, drawerOpen = true)
 }
 
 data class UpdateUiState(
@@ -503,6 +509,8 @@ data class HermesUiState(
      * that composable — returns to the same list.
      */
     val openJob: String? = null,
+    /** The job sheet was opened from the sessions drawer, so closing it reveals the drawer again. */
+    val jobFromDrawer: Boolean = false,
     /**
      * True while the sessions drawer is open. Kept here for the same reason as [openJob]: a thread
      * picked in the drawer replaces the chat composable, and back must put the drawer back on

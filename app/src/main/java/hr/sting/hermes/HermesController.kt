@@ -1478,14 +1478,23 @@ class HermesController(private val app: Application) {
     val threadOpen: Boolean get() = _ui.value.thread != null
 
     /** Open the thread list of the job with [jobKey] over the chat. */
-    fun openJob(jobKey: String) {
+    fun openJob(jobKey: String, fromDrawer: Boolean = false) {
         if (jobKey.isBlank()) return
-        _ui.update { it.copy(openJob = jobKey) }
+        _ui.update {
+            it.copy(openJob = jobKey, drawerOpen = false, jobFromDrawer = fromDrawer)
+        }
     }
 
-    /** Close the job's thread list and go back to the chat. */
+    /**
+     * Close the job's thread list and go back where it was opened from: the sessions drawer when the
+     * job was picked there, the chat otherwise. Unwinding one level per back press is what the user
+     * expects — drawer, job, thread — instead of collapsing straight to the conversation.
+     */
     fun closeJob() {
-        _ui.update { if (it.openJob == null) it else it.copy(openJob = null) }
+        _ui.update {
+            if (it.openJob == null) it
+            else it.copy(openJob = null, drawerOpen = it.jobFromDrawer, jobFromDrawer = false)
+        }
     }
 
     /**
@@ -1553,7 +1562,7 @@ class HermesController(private val app: Application) {
         val title = sessionTitle(id)
         AppLog.add("open thread $id ($title)")
         _ui.update {
-            val list = listToReturnTo(from, it.openJob)
+            val list = listToReturnTo(from, it.openJob, it.drawerOpen)
             it.copy(
                 thread = ThreadState(storedId = id, title = title, loading = true),
                 threadReturn = from,
@@ -1590,7 +1599,7 @@ class HermesController(private val app: Application) {
             // A thread picked from a job's list reveals that same list again, one picked in the
             // drawer reopens the drawer, and every other entry point (a notification, a deep
             // link) lands on the chat.
-            val list = listToReturnTo(state.threadReturn, state.openJob)
+            val list = listToReturnTo(state.threadReturn, state.openJob, state.drawerOpen)
             if (snapshot == null) {
                 state.copy(
                     thread = null,

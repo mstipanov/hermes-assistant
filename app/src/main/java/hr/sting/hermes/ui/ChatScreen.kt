@@ -130,7 +130,7 @@ fun ChatScreen(
     onSelectSession: (String) -> Unit,
     onRenameSession: (String, String) -> Unit,
     onOpenThread: (String, ThreadReturn) -> Unit,
-    onOpenJob: (String) -> Unit,
+    onOpenJob: (String, Boolean) -> Unit,
     onCloseJob: () -> Unit,
     onOpenDrawer: () -> Unit,
     onCloseDrawer: () -> Unit,
@@ -283,9 +283,9 @@ fun ChatScreen(
                         onSelectSession(id)
                     },
                     onRenameSession = onRenameSession,
-                    onOpenJob = { key ->
-                        onCloseDrawer()
-                        onOpenJob(key)
+                    onOpenJob = { key, _ ->
+                        // Picked in the drawer: closing the job's thread list reveals it again.
+                        onOpenJob(key, true)
                     },
                     onOpenThread = { id ->
                         onCloseDrawer()
@@ -1279,7 +1279,7 @@ private fun DrawerContent(
     onNewChat: () -> Unit,
     onSelectSession: (String) -> Unit,
     onRenameSession: (String, String) -> Unit,
-    onOpenJob: (String) -> Unit,
+    onOpenJob: (String, Boolean) -> Unit,
     onOpenThread: (String) -> Unit,
     onSettings: () -> Unit,
 ) {
@@ -1386,7 +1386,7 @@ private fun DrawerContent(
                     JobGroupItem(
                         job = job,
                         current = job.threads.any { thread -> thread.id == state.currentStoredId },
-                        onClick = { onOpenJob(job.key) },
+                        onClick = { onOpenJob(job.key, false) },
                         onOpenCode = openCode,
                     )
                 }
@@ -1414,7 +1414,7 @@ private fun DrawerContent(
                     JobGroupItem(
                         job = job,
                         current = job.threads.any { thread -> thread.id == state.currentStoredId },
-                        onClick = { onOpenJob(job.key) },
+                        onClick = { onOpenJob(job.key, false) },
                         onOpenCode = openCode,
                     )
                 }
