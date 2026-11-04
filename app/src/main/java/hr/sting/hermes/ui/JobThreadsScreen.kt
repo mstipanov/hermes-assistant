@@ -149,10 +149,12 @@ fun JobGroupItem(
                 val engine = job.engine
                 if (engine != null && newest != null) {
                     Spacer(Modifier.width(6.dp))
-                    EngineChip(engine)
+                    // One chip, not two: „OpenCode ↗" already names the engine and is the way in,
+                    // so the plain engine label would just repeat it.
                     if (engine == ENGINE_OPENCODE) {
-                        Spacer(Modifier.width(4.dp))
                         OpenCodeChip { onOpenCode(newest.id) }
+                    } else {
+                        EngineChip(engine)
                     }
                 }
             }
@@ -349,10 +351,10 @@ internal fun ThreadRow(
                     // Hermes thread renders exactly as before.
                     thread.engine?.let { engine ->
                         Spacer(Modifier.width(6.dp))
-                        EngineChip(engine)
                         if (engine == ENGINE_OPENCODE) {
-                            Spacer(Modifier.width(4.dp))
                             OpenCodeChip { onOpenCode(thread.id) }
+                        } else {
+                            EngineChip(engine)
                         }
                     }
                 }
