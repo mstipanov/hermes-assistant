@@ -3,7 +3,7 @@ package hr.sting.hermes.data
 import java.text.Normalizer
 
 /** What an `[opencode]` job thread is doing, as read from its own marker messages. */
-enum class JobStatus { RUNNING, NEEDS_DECISION, DONE }
+enum class JobStatus { RUNNING, NEEDS_DECISION, DONE, FAILED }
 
 /** The wrapper's opening marker: written before the OpenCode process starts. */
 private val RUNNING_MARKERS = listOf(
@@ -36,25 +36,78 @@ private val DECISION_MARKERS = listOf(
 )
 
 /**
- * Status of a job thread, with the `[opencode]` marker text winning over message age.
+ * The deterministic status the wrapper writes into the thread:
+ * `[hermes-job status: running|done|failed|needs_decision]`.
+ *
+ * Unlike the marker prose below it is machine-written, so it stays true after the model has
+ * paraphrased the wrapper's turn and after a DECISION line has been answered.
+ */
+private val STATUS_TOKEN = Regex("""\[hermes-job\s+status:\s*([a-z_]+)\s*]""")
+
+/**
+ * Status of a job thread, with the wrapper's own status token winning over everything else.
  *
  * A running OpenCode task writes nothing into its Hermes thread for as long as it works, so the
- * old rule (recent activity means running) flipped a live task to „gotovo". The wrapper's marker
- * messages are the truth instead: still executing means running however old the last message is,
- * and a closing marker means done (or parked on a question).
+ * old rule (recent activity means running) flipped a live task to „gotovo". The wrapper repairs
+ * that by writing the state itself; [lastMessages] is the thread's last few messages, oldest
+ * first, because the wrapper's own message may sit above the model's reply. The newest token in
+ * that window is the truth: still executing means running however old the last message is, a
+ * closing token means done (or failed), and a needs_decision token means parked.
+ *
+ * Without a token the pre-existing marker rules apply unchanged: a DECISION line is red, an
+ * execution marker is running, otherwise the old activity rule decides. An unknown word inside
+ * the token is ignored rather than turned into a state.
  *
  * Returns null for every thread that is not `[opencode]`; callers keep the old activity rule there.
- * When an `[opencode]` thread's text carries no marker, the old rule also applies unchanged.
  */
+fun jobStatusFor(
+    title: String,
+    lastMessages: List<String>,
+    endedAt: Double?,
+    lastActivityAt: Double?,
+    now: Double,
+): JobStatus? {
+    if (parseJobThreadTitle(title)?.engine != ENGINE_OPENCODE) return null
+    val folded = lastMessages.map(::fold)
+    statusFromToken(folded)?.let { return it }
+    return markerStatus(folded, endedAt, lastActivityAt, now)
+}
+
+/** Convenience for a caller that only holds the newest message. */
 fun jobStatusFor(
     title: String,
     lastText: String?,
     endedAt: Double?,
     lastActivityAt: Double?,
     now: Double,
-): JobStatus? {
-    if (parseJobThreadTitle(title)?.engine != ENGINE_OPENCODE) return null
-    val text = fold(lastText.orEmpty())
+): JobStatus? = jobStatusFor(title, listOfNotNull(lastText), endedAt, lastActivityAt, now)
+
+/**
+ * The newest `[hermes-job status: …]` token in [folded] (oldest first), or null when there is
+ * none. An unknown word is deliberately not mapped: the caller falls through to the old rules.
+ */
+private fun statusFromToken(folded: List<String>): JobStatus? {
+    for (message in folded.asReversed()) {
+        val word = STATUS_TOKEN.findAll(message).lastOrNull()?.groupValues?.get(1) ?: continue
+        return when (word) {
+            "running" -> JobStatus.RUNNING
+            "done" -> JobStatus.DONE
+            "failed" -> JobStatus.FAILED
+            "needs_decision" -> JobStatus.NEEDS_DECISION
+            else -> null
+        }
+    }
+    return null
+}
+
+/** The pre-token rules, applied to the whole recent window. */
+private fun markerStatus(
+    folded: List<String>,
+    endedAt: Double?,
+    lastActivityAt: Double?,
+    now: Double,
+): JobStatus {
+    val text = folded.joinToString("\n")
     return when {
         hasDecisionMarker(text) -> JobStatus.NEEDS_DECISION
         DONE_MARKERS.any { text.contains(it) } -> JobStatus.DONE
@@ -78,7 +131,8 @@ fun hasJobMarker(text: String?): Boolean {
     val folded = fold(text.orEmpty())
     return hasDecisionMarker(folded) ||
         DONE_MARKERS.any { folded.contains(it) } ||
-        RUNNING_MARKERS.any { folded.contains(it) }
+        RUNNING_MARKERS.any { folded.contains(it) } ||
+        STATUS_TOKEN.containsMatchIn(folded)
 }
 
 /** The pre-existing rule: a closed or quiet thread is finished. */

@@ -48,6 +48,7 @@
     <string name="job_running">running</string>
     <string name="job_done">done</string>
     <string name="job_decision">needs a decision</string>
+    <string name="job_failed">failed</string>
     <string name="last_session">Last session</string>
     <string name="active_jobs">Active jobs</string>
     <string name="history">History</string>

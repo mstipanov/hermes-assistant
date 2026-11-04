@@ -177,7 +177,7 @@ data class SessionRow(
     val needsDecision: Boolean
         get() = when (jobStatus) {
             JobStatus.NEEDS_DECISION -> true
-            JobStatus.RUNNING, JobStatus.DONE -> false
+            JobStatus.RUNNING, JobStatus.DONE, JobStatus.FAILED -> false
             null -> isJob && preview.contains("DECISION:")
         }
 
@@ -220,7 +220,7 @@ fun SessionRow.withTitle(newTitle: String): SessionRow {
 }
 
 /** What a job as a whole is doing, loudest thread first: a parked thread outranks a busy one. */
-enum class JobState { RUNNING, NEEDS_DECISION, IDLE }
+enum class JobState { RUNNING, NEEDS_DECISION, IDLE, FAILED }
 
 /**
  * One job and the threads (sessions) that run under it.
@@ -239,10 +239,14 @@ data class JobGroup(
 
     val needsDecision: Boolean get() = threads.any { it.needsDecision }
 
+    /** True when a thread the wrapper reported as failed is the loudest finished state. */
+    val failed: Boolean get() = threads.any { it.jobStatus == JobStatus.FAILED }
+
     /** The one word the drawer shows for the job. */
     val state: JobState get() = when {
         needsDecision -> JobState.NEEDS_DECISION
         running -> JobState.RUNNING
+        failed -> JobState.FAILED
         else -> JobState.IDLE
     }
 
@@ -541,7 +545,7 @@ fun JsonObject.toSessionRow(
         engine = parsed?.engine,
         running = when (status) {
             JobStatus.RUNNING -> true
-            JobStatus.DONE, JobStatus.NEEDS_DECISION -> false
+            JobStatus.DONE, JobStatus.NEEDS_DECISION, JobStatus.FAILED -> false
             null -> isJob && endedAt == null && SessionRow.isActive(lastActivityAt, nowSeconds)
         },
         jobStatus = status,
@@ -549,13 +553,20 @@ fun JsonObject.toSessionRow(
     )
 }
 
-/** The row with its last message read, and its `[opencode]` status re-decided from it. */
-fun SessionRow.withLastMessageText(lastText: String, nowSeconds: Double): SessionRow {
-    val status = jobStatusFor(title, lastText, endedAt, lastActivityAt, nowSeconds) ?: return this
+/** The row with its last messages read, and its `[opencode]` status re-decided from them. */
+fun SessionRow.withLastMessages(lastMessages: List<String>, nowSeconds: Double): SessionRow {
+    val status = jobStatusFor(title, lastMessages, endedAt, lastActivityAt, nowSeconds) ?: return this
+    // The notification reads the question out of the message that carries it; the newest reply
+    // is the best preview when the token parked the job instead of a DECISION line.
+    val text = if (status == JobStatus.NEEDS_DECISION) {
+        lastMessages.lastOrNull { it.contains("DECISION:") } ?: lastMessages.lastOrNull().orEmpty()
+    } else {
+        lastMessages.lastOrNull().orEmpty()
+    }
     return copy(
         jobStatus = status,
         running = status == JobStatus.RUNNING,
-        lastMessageText = lastText,
+        lastMessageText = text,
     )
 }
 

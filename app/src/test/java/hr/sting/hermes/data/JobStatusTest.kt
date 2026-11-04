@@ -82,6 +82,121 @@ class JobStatusTest {
     }
 
     @Test
+    fun `the wrapper's done token beats a stale decision line`() {
+        val status = jobStatusFor(
+            title = "⚙ Tetris · razvoj [opencode]",
+            lastMessages = listOf(
+                "OpenCode je završio, ali čeka odgovor.\nDECISION: OpenCode pita: crvena ili plava?",
+                "Uzeo sam crvenu.\n[hermes-job status: done]",
+                "Gotovo — sve provjere prolaze.",
+            ),
+            endedAt = longAgo,
+            lastActivityAt = longAgo,
+            now = now,
+        )
+
+        assertEquals(JobStatus.DONE, status)
+    }
+
+    @Test
+    fun `a done token above the model's reply overrides an older decision`() {
+        val status = jobStatusFor(
+            title = "⚙ Tetris · razvoj [opencode]",
+            lastMessages = listOf(
+                "DECISION: hoćeš li nastaviti?",
+                "Nastavljam.\n[hermes-job status: done]",
+                "Sve je gotovo, ništa ne čeka odgovor.",
+            ),
+            endedAt = longAgo,
+            lastActivityAt = longAgo,
+            now = now,
+        )
+
+        assertEquals(JobStatus.DONE, status)
+    }
+
+    @Test
+    fun `a running token keeps a silent thread running`() {
+        val status = jobStatusFor(
+            title = "⚙ Tetris · razvoj [opencode]",
+            lastMessages = listOf(
+                "[hermes-job status: running]",
+                "Radim na tome.",
+            ),
+            endedAt = longAgo,
+            lastActivityAt = longAgo,
+            now = now,
+        )
+
+        assertEquals(JobStatus.RUNNING, status)
+    }
+
+    @Test
+    fun `a needs_decision token parks the job without a decision line`() {
+        val status = jobStatusFor(
+            title = "⚙ Tetris · razvoj [opencode]",
+            lastMessages = listOf(
+                "[hermes-job status: needs_decision]",
+                "Treba mi tvoj odabir.",
+            ),
+            endedAt = longAgo,
+            lastActivityAt = longAgo,
+            now = now,
+        )
+
+        assertEquals(JobStatus.NEEDS_DECISION, status)
+    }
+
+    @Test
+    fun `a failed token is its own state`() {
+        val status = jobStatusFor(
+            title = "⚙ Tetris · razvoj [opencode]",
+            lastMessages = listOf(
+                "[hermes-job status: failed]",
+                "OpenCode je pao.",
+            ),
+            endedAt = longAgo,
+            lastActivityAt = longAgo,
+            now = now,
+        )
+
+        assertEquals(JobStatus.FAILED, status)
+    }
+
+    @Test
+    fun `an unknown token falls through to the old rules`() {
+        val status = jobStatusFor(
+            title = "⚙ Tetris · razvoj [opencode]",
+            lastMessages = listOf(
+                "DECISION: crvena ili plava?",
+                "[hermes-job status: waiting_for_user]",
+                "I dalje čekam.",
+            ),
+            endedAt = longAgo,
+            lastActivityAt = longAgo,
+            now = now,
+        )
+
+        assertEquals(JobStatus.NEEDS_DECISION, status)
+    }
+
+    @Test
+    fun `a decision without a token is still red`() {
+        val status = jobStatusFor(
+            title = "⚙ Tetris · razvoj [opencode]",
+            lastMessages = listOf(
+                "OpenCode je završio.",
+                "DECISION: crvena ili plava?",
+            ),
+            endedAt = longAgo,
+            lastActivityAt = longAgo,
+            now = now,
+        )
+
+        assertEquals(JobStatus.NEEDS_DECISION, status)
+    }
+
+    @Test
     fun `a transcript that merely mentions the decision line is not parked`() {
         val status = jobStatusFor(
             title = "⚙ Tetris · razvoj [opencode]",

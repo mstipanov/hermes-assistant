@@ -55,6 +55,7 @@ import hr.sting.hermes.data.ENGINE_OPENCODE
 import hr.sting.hermes.data.JOB_MARKER
 import hr.sting.hermes.data.JobGroup
 import hr.sting.hermes.data.JobState
+import hr.sting.hermes.data.JobStatus
 import hr.sting.hermes.data.SessionRow
 
 /**
@@ -186,6 +187,7 @@ fun JobGroupItem(
 private fun jobStatus(job: JobGroup): String = when (job.state) {
     JobState.NEEDS_DECISION -> stringResource(R.string.job_decision)
     JobState.RUNNING -> stringResource(R.string.job_running)
+    JobState.FAILED -> stringResource(R.string.job_failed)
     JobState.IDLE -> stringResource(R.string.job_done)
 }
 
@@ -194,6 +196,7 @@ private fun jobStatus(job: JobGroup): String = when (job.state) {
 private fun threadStatus(thread: SessionRow): String = when {
     thread.needsDecision -> stringResource(R.string.job_decision)
     thread.running -> stringResource(R.string.job_running)
+    thread.jobStatus == JobStatus.FAILED -> stringResource(R.string.job_failed)
     else -> stringResource(R.string.job_done)
 }
 

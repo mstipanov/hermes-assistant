@@ -48,6 +48,7 @@
     <string name="job_running">radi</string>
     <string name="job_done">gotovo</string>
     <string name="job_decision">traži odluku</string>
+    <string name="job_failed">neuspjelo</string>
     <string name="last_session">Zadnja sesija</string>
     <string name="active_jobs">Aktivni zadaci</string>
     <string name="history">Povijest</string>

@@ -44,7 +44,6 @@ import hr.sting.hermes.data.ThreadReturn
 import hr.sting.hermes.data.ThreadState
 import hr.sting.hermes.data.jobListToReturnTo
 import hr.sting.hermes.data.ENGINE_OPENCODE
-import hr.sting.hermes.data.hasJobMarker
 import hr.sting.hermes.data.JOB_MARKER
 import hr.sting.hermes.data.JOB_SEPARATOR
 import hr.sting.hermes.data.groupJobs
@@ -66,7 +65,7 @@ import hr.sting.hermes.data.toHistoryMessage
 import hr.sting.hermes.data.mergeHistory
 import hr.sting.hermes.data.openCodeConsoleUrl
 import hr.sting.hermes.data.toSessionRow
-import hr.sting.hermes.data.withLastMessageText
+import hr.sting.hermes.data.withLastMessages
 import hr.sting.hermes.data.withTitle
 import hr.sting.hermes.device.ActionPolicy
 import hr.sting.hermes.device.DeviceActionCatalog
@@ -127,6 +126,13 @@ import java.util.Locale
 import java.util.UUID
 import javax.net.ssl.SSLException
 
+/**
+ * How many of a job thread's newest messages are read for its status. The wrapper writes its
+ * `[hermes-job status: …]` turn itself, and the model's reply follows it, so the token usually
+ * sits one message above the newest one.
+ */
+private const val RECENT_JOB_MESSAGES = 4
+
 class HermesController(private val app: Application) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val settingsStore = SettingsStore.shared(app)
@@ -173,17 +179,17 @@ class HermesController(private val app: Application) {
      */
     private val openCodeLinks = mutableMapOf<String, String>()
     /**
-     * Last message of each `[opencode]` thread, keyed by session id and stamped with the row's
-     * message count + activity. The list snapshot's preview is the thread's first message, not its
-     * last, so the marker status needs this one tiny REST read; the stamp keeps it to once per
-     * marker turn instead of once per poll.
+     * The newest messages of each `[opencode]` thread, keyed by session id and stamped with the
+     * row's message count + activity. The list snapshot's preview is the thread's first message,
+     * not its last, so the wrapper's status token needs this tiny REST read; the stamp keeps it
+     * to once per marker turn instead of once per poll.
      */
-    private data class CachedLastMessage(
+    private data class CachedLastMessages(
         val messageCount: Int,
         val lastActivityAt: Double?,
-        val text: String?,
+        val texts: List<String>,
     )
-    private val openCodeLastMessages = mutableMapOf<String, CachedLastMessage>()
+    private val openCodeLastMessages = mutableMapOf<String, CachedLastMessages>()
     /** In-flight [selectSession] switch; starting a new one cancels the old round-trip. */
     private var switchJob: Job? = null
     /** Bumped by every switch so a resume that lands late cannot apply stale session state. */
@@ -577,11 +583,11 @@ class HermesController(private val app: Application) {
                 // The app no longer shares conversations with the Telegram bot: its
                 // sessions live in a separate world and are not offered here.
                 .filter { !it.source.equals("telegram", ignoreCase = true) }
-            // An [opencode] thread speaks only through its marker messages; read the last one so
-            // a silent-but-alive run stays „radi" and a closed one stops claiming it.
+            // An [opencode] thread speaks only through its marker messages; read its newest few so
+            // the wrapper's status token wins and a silent-but-alive run stays „radi".
             rows.map { row ->
                 if (row.engine != ENGINE_OPENCODE) row
-                else lastMessageText(row)?.let { row.withLastMessageText(it, now) } ?: row
+                else recentMessageTexts(row)?.let { row.withLastMessages(it, now) } ?: row
             }
         }.onSuccess { rows ->
             _ui.update {
@@ -595,19 +601,20 @@ class HermesController(private val app: Application) {
     }
 
     /**
-     * The last message of an `[opencode]` thread.
+     * The newest few messages of an `[opencode]` thread, oldest first.
      *
-     * A hydrated thread already has it, so that wins. Otherwise one `limit=2` REST page gives it;
-     * a successful answer is cached per (message_count, activity) so a 60-second poll does not
-     * re-read unchanged threads. A failed read is left uncached, so the next poll retries it.
+     * A hydrated thread already has them, so that wins. Otherwise one `limit=4` REST page gives
+     * them; a successful answer is cached per (message_count, activity) so a 60-second poll does
+     * not re-read unchanged threads. A failed read is left uncached, so the next poll retries it.
      */
-    private suspend fun lastMessageText(row: SessionRow): String? {
+    private suspend fun recentMessageTexts(row: SessionRow): List<String>? {
         val hydrated = _ui.value.thread
             ?.takeIf { it.storedId == row.id }
             ?.messages
-            ?.let { messages -> messages.lastOrNull { hasJobMarker(it.text) } ?: messages.lastOrNull() }
-            ?.text
-            ?.takeIf { it.isNotBlank() }
+            ?.takeLast(RECENT_JOB_MESSAGES)
+            ?.map { it.text }
+            ?.filter { it.isNotBlank() }
+            ?.takeIf { it.isNotEmpty() }
         if (hydrated != null) return hydrated
 
         val cached = openCodeLastMessages[row.id]
@@ -615,22 +622,21 @@ class HermesController(private val app: Application) {
             cached.messageCount == row.messageCount &&
             cached.lastActivityAt == row.lastActivityAt
         ) {
-            return cached.text
+            return cached.texts
         }
         val rest = rest ?: return null
-        val text = runCatching {
-            val page = rest.sessionMessages(row.id, limit = 2, offset = 0, latest = true)
+        val texts = runCatching {
+            rest.sessionMessages(row.id, limit = RECENT_JOB_MESSAGES, offset = 0, latest = true)
                 .objects("messages")
                 .mapNotNull { it.toHistoryMessage() }
-            // The marker is the wrapper's own user turn; the assistant reply following it is a
-            // paraphrase ("OpenCode izvodi posao"), so prefer the newest message carrying a marker.
-            (page.lastOrNull { hasJobMarker(it.text) } ?: page.lastOrNull())?.text
-                ?.takeIf { it.isNotBlank() }
+                .takeLast(RECENT_JOB_MESSAGES)
+                .map { it.text }
+                .filter { it.isNotBlank() }
         }.getOrNull()
-        if (text != null) {
-            openCodeLastMessages[row.id] = CachedLastMessage(row.messageCount, row.lastActivityAt, text)
+        if (texts != null) {
+            openCodeLastMessages[row.id] = CachedLastMessages(row.messageCount, row.lastActivityAt, texts)
         }
-        return text
+        return texts?.takeIf { it.isNotEmpty() }
     }
 
     /**
