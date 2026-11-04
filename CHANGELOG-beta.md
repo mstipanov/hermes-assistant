@@ -3,6 +3,9 @@
 Beta builds ship features before they reach the stable release. The app keeps the same package and
 is signed with the same key, so installing a beta replaces the stable build on your phone.
 
+## 0.59-beta6
+- **Jedan chip po zadatku.** Red s OpenCode niti prikazuje samo „OpenCode ↗" (naziv enginea i ulaz u konzolu), umjesto dva chipa koja su govorila isto.
+
 ## 0.59-beta5
 - **„OpenCode ↗" chip se može pogoditi prstom.** Dodirna površina je 48dp (3× veća nego prije), a red zadatka ostaje iste visine.
 
