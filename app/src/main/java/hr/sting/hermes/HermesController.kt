@@ -42,7 +42,7 @@ import hr.sting.hermes.data.QueuedMessage
 import hr.sting.hermes.data.SessionRow
 import hr.sting.hermes.data.ThreadReturn
 import hr.sting.hermes.data.ThreadState
-import hr.sting.hermes.data.jobListToReturnTo
+import hr.sting.hermes.data.listToReturnTo
 import hr.sting.hermes.data.ENGINE_OPENCODE
 import hr.sting.hermes.data.JOB_MARKER
 import hr.sting.hermes.data.JOB_SEPARATOR
@@ -1488,6 +1488,19 @@ class HermesController(private val app: Application) {
     }
 
     /**
+     * Open the sessions drawer. The drawer's visibility lives in [HermesUiState.drawerOpen] so a
+     * thread picked in it can put the same drawer back on screen when it closes.
+     */
+    fun openDrawer() {
+        _ui.update { if (it.drawerOpen) it else it.copy(drawerOpen = true) }
+    }
+
+    /** Close the sessions drawer and go back to the chat. */
+    fun closeDrawer() {
+        _ui.update { if (!it.drawerOpen) it else it.copy(drawerOpen = false) }
+    }
+
+    /**
      * Open a job thread over the home conversation.
      *
      * The home session is snapshotted first ([HomeSnapshot]) and never touched afterwards: the
@@ -1500,8 +1513,9 @@ class HermesController(private val app: Application) {
      * read until the thread closes.
      *
      * [from] records where back must land: [ThreadReturn.SHEET] when the thread was picked from a
-     * job's thread list, [ThreadReturn.CHAT] for a notification or any other entry point. A thread
-     * opened from the chat also drops a list left over from before, so its back goes to the chat.
+     * job's own thread list, [ThreadReturn.DRAWER] when it was picked in the sessions drawer, and
+     * [ThreadReturn.CHAT] for a notification, a deep link or any other entry point. Every other
+     * list is left behind, so its back goes to the chat rather than to a stale list.
      */
     fun openThread(storedId: String, from: ThreadReturn = ThreadReturn.CHAT) {
         val id = storedId.trim()
@@ -1538,12 +1552,14 @@ class HermesController(private val app: Application) {
         val title = sessionTitle(id)
         AppLog.add("open thread $id ($title)")
         _ui.update {
+            val list = listToReturnTo(from, it.openJob)
             it.copy(
                 thread = ThreadState(storedId = id, title = title, loading = true),
                 threadReturn = from,
-                // The list stays behind a thread opened from it; any other entry point returns
-                // to the chat, so a list left open earlier must not reappear on the way back.
-                openJob = jobListToReturnTo(from, it.openJob),
+                // Only the list the thread was picked from stays behind it; every other entry
+                // point returns to the chat, so a list left open earlier must not reappear.
+                openJob = list.openJob,
+                drawerOpen = list.drawerOpen,
                 // The visible queue is the thread's now; the home queue waits in the snapshot.
                 queued = emptyList(),
             )
@@ -1570,20 +1586,23 @@ class HermesController(private val app: Application) {
         switchGeneration++
         AppLog.add("close thread -> home ${snapshot?.storedId}")
         _ui.update { state ->
-            // A thread picked from a job list reveals that same list again; every other entry
-            // point (a notification, a drawer link) lands on the chat.
-            val returnJob = jobListToReturnTo(state.threadReturn, state.openJob)
+            // A thread picked from a job's list reveals that same list again, one picked in the
+            // drawer reopens the drawer, and every other entry point (a notification, a deep
+            // link) lands on the chat.
+            val list = listToReturnTo(state.threadReturn, state.openJob)
             if (snapshot == null) {
                 state.copy(
                     thread = null,
                     threadReturn = ThreadReturn.CHAT,
-                    openJob = returnJob,
+                    openJob = list.openJob,
+                    drawerOpen = list.drawerOpen,
                 )
             } else {
                 state.copy(
                     thread = null,
                     threadReturn = ThreadReturn.CHAT,
-                    openJob = returnJob,
+                    openJob = list.openJob,
+                    drawerOpen = list.drawerOpen,
                     currentRuntimeId = snapshot.runtimeId,
                     currentStoredId = snapshot.storedId,
                     title = snapshot.title,

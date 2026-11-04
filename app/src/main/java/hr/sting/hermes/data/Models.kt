@@ -388,19 +388,35 @@ data class ThreadState(
 /**
  * Where leaving an open job thread lands.
  *
- * [SHEET] means the thread was opened from a job's thread list, so back returns to that list;
- * [CHAT] means it was opened from the chat itself (a notification, a drawer link), so back
- * returns to the conversation the user was in.
+ * [SHEET] means the thread was picked from a job's own thread list, so back returns to that list;
+ * [DRAWER] means it was picked in the sessions drawer, so back reopens the drawer on the section
+ * and scroll it was left at; [CHAT] means it was opened from anywhere else (a notification, a
+ * deep link), so back returns to the conversation the user was in.
+ *
+ * This is the single decision every entry point passes at its call site — the screens never carry
+ * a "came from me" flag of their own.
  */
-enum class ThreadReturn { CHAT, SHEET }
+enum class ThreadReturn { CHAT, SHEET, DRAWER }
 
 /**
- * The job list the chat shows after a thread closes: the job the thread was opened from, or null
- * when it was opened from the chat or a notification. Null also means the sheet cannot be
- * restored (there was no open job), so the only safe target is the chat.
+ * The list a closed thread leaves on screen.
+ *
+ * [openJob] is the job whose thread list is shown again (the job that was open behind the thread);
+ * [drawerOpen] asks the chat for the sessions drawer. Both are false/null for a thread opened
+ * from the chat or a notification, whose back must land on the conversation itself.
  */
-fun jobListToReturnTo(returnTo: ThreadReturn, openJob: String?): String? =
-    if (returnTo == ThreadReturn.SHEET) openJob else null
+data class ListReturn(val openJob: String? = null, val drawerOpen: Boolean = false)
+
+/**
+ * Decide which list — the job's thread list, the sessions drawer, or none — is revealed when a
+ * thread opened from [returnTo] closes. A [ThreadReturn.SHEET] without an open job cannot restore
+ * a list, so it falls back to the chat.
+ */
+fun listToReturnTo(returnTo: ThreadReturn, openJob: String?): ListReturn = when (returnTo) {
+    ThreadReturn.CHAT -> ListReturn()
+    ThreadReturn.SHEET -> ListReturn(openJob = openJob)
+    ThreadReturn.DRAWER -> ListReturn(drawerOpen = true)
+}
 
 data class UpdateUiState(
     val checking: Boolean = false,
@@ -455,7 +471,7 @@ data class HermesUiState(
     val running: Boolean = false,
     /** The job thread opened on top of the home conversation; null on the normal chat. */
     val thread: ThreadState? = null,
-    /** Where closing [thread] returns: the job list it came from, or the chat. */
+    /** Where closing [thread] returns: the list it came from, or the chat. */
     val threadReturn: ThreadReturn = ThreadReturn.CHAT,
     /**
      * The job whose thread list is open over the chat, by [JobGroup.key]; null when it is closed.
@@ -463,6 +479,12 @@ data class HermesUiState(
      * that composable — returns to the same list.
      */
     val openJob: String? = null,
+    /**
+     * True while the sessions drawer is open. Kept here for the same reason as [openJob]: a thread
+     * picked in the drawer replaces the chat composable, and back must put the drawer back on
+     * screen — on the same section and scroll — instead of rebuilding it behind a closed scrim.
+     */
+    val drawerOpen: Boolean = false,
     val approval: ApprovalPrompt? = null,
     val clarify: ClarifyPrompt? = null,
     val deviceConfirm: DeviceActionPrompt? = null,

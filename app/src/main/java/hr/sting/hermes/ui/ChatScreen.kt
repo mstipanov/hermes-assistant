@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DrawerState
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -69,7 +70,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -132,6 +132,8 @@ fun ChatScreen(
     onOpenThread: (String, ThreadReturn) -> Unit,
     onOpenJob: (String) -> Unit,
     onCloseJob: () -> Unit,
+    onOpenDrawer: () -> Unit,
+    onCloseDrawer: () -> Unit,
     onCreateJobThread: (String, String) -> Unit,
     onOpenSettings: () -> Unit,
     onInput: (String) -> Unit,
@@ -154,8 +156,31 @@ fun ChatScreen(
     onLoadOlder: () -> Unit = {},
     onRefreshHistory: () -> Unit = {},
 ) {
-    BackHandler(enabled = onBackToVoice != null) { onBackToVoice?.invoke() }
-    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    BackHandler(enabled = onBackToVoice != null && !state.drawerOpen) { onBackToVoice?.invoke() }
+    // The drawer's visibility lives in the controller ([HermesUiState.drawerOpen]) so a thread
+    // picked in it can put the same drawer back on screen: this composable is replaced while a
+    // thread is open, and the drawer content's scroll and section toggles are restored with it.
+    //
+    // Deliberately not rememberSaveable: the saved DrawerValue can be the one from before the
+    // drawer started closing, while the controller state is what the user must see. The initial
+    // value therefore comes from the state and the controller drives every later change.
+    val drawerState = remember {
+        DrawerState(
+            initialValue = if (state.drawerOpen) DrawerValue.Open else DrawerValue.Closed,
+            confirmStateChange = { true },
+        )
+    }
+    // State -> drawer (the hamburger, and a list revealed after a thread closes).
+    LaunchedEffect(state.drawerOpen) {
+        if (state.drawerOpen) drawerState.open() else drawerState.close()
+    }
+    // Drawer -> state (the scrim, a swipe, or the system back). One press closes it once.
+    LaunchedEffect(drawerState.currentValue) {
+        when (drawerState.currentValue) {
+            DrawerValue.Open -> if (!state.drawerOpen) onOpenDrawer()
+            DrawerValue.Closed -> if (state.drawerOpen) onCloseDrawer()
+        }
+    }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
@@ -250,24 +275,25 @@ fun ChatScreen(
                 DrawerContent(
                     state = state,
                     onNewChat = {
-                        scope.launch { drawerState.close() }
+                        onCloseDrawer()
                         onNewChat()
                     },
                     onSelectSession = { id ->
-                        scope.launch { drawerState.close() }
+                        onCloseDrawer()
                         onSelectSession(id)
                     },
                     onRenameSession = onRenameSession,
                     onOpenJob = { key ->
-                        scope.launch { drawerState.close() }
+                        onCloseDrawer()
                         onOpenJob(key)
                     },
                     onOpenThread = { id ->
-                        scope.launch { drawerState.close() }
-                        onOpenThread(id, ThreadReturn.CHAT)
+                        onCloseDrawer()
+                        // Picked in the sessions list: back reopens this same drawer.
+                        onOpenThread(id, ThreadReturn.DRAWER)
                     },
                     onSettings = {
-                        scope.launch { drawerState.close() }
+                        onCloseDrawer()
                         onOpenSettings()
                     },
                 )
@@ -300,7 +326,7 @@ fun ChatScreen(
                         }
                     },
                     navigationIcon = {
-                        IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                        IconButton(onClick = onOpenDrawer) {
                             Icon(
                                 Icons.Filled.Menu,
                                 contentDescription = stringResource(R.string.sessions),
@@ -483,6 +509,11 @@ fun ChatScreen(
             }
         }
     }
+
+    // Back while the sessions drawer is on screen closes it and nothing else. The drawer's own
+    // predictive-back callback sits below the activity handlers, so without this one press would
+    // also run the chat's "back to voice" action and leave the drawer marked open behind it.
+    BackHandler(enabled = state.drawerOpen) { onCloseDrawer() }
 
     // The job screen sits above the chat: picking a thread opens it in its own view (the home
     // conversation stays untouched behind it), and a new thread is created as the home session.
