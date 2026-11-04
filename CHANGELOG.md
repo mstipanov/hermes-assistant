@@ -1,5 +1,11 @@
 # Hermes Assistant
 
+## 0.59
+- **Back ide jednu razinu po pritisku.** Nit -> popis niti tog zadatka -> ladica iz koje si ušao -> razgovor; prije se razina preskakala ili je back padao ravno u razgovor. Back na korijenu Postavki vraća u razgovor, umjesto da zatvori aplikaciju.
+- **Status zadatka se čita iz oznake koju piše hermes-job** (`[hermes-job status: …]`), i to iz najnovije poruke koja je nosi. Završena nit više ne može ostati crvena zbog stare `DECISION:` linije, pravo parkiranje i dalje stoji crveno, a živa sesija bez novih poruka ostaje „radi".
+- **Ažuriranje ima izbor kanala** (Stabilno / Beta) i uvijek kaže što je našlo: novu verziju, „već si na zadnjoj verziji ovog kanala", ili objašnjenje kad je kanal stariji od instalirane verzije.
+- **„OpenCode ↗" chip je jedan i pogodiv prstom**: 48dp dodirna površina, bez drugog chipa koji je ponavljao naziv enginea.
+
 ## 0.58
 - **Postavke glasa su pregrupirane.** Stanje u jednoj liniji („Sluša: da · Glas: Android · Prepoznavanje: Google"), pa grupe Slušanje / Glas asistenta (TTS) / Prepoznavanje (STT); test i dijagnostika su sklopljeni i pamte stanje. Podređeni prekidači se sive dok je „Slušaj Hey Hermes" isključen, ali vrijednosti ostaju.
 - **Aplikacija predaje svoje zadatke Hermesu na koji je spojena.** Settings → „Postavi na ovaj Hermes" pošalje jednu poruku s bundleom (hermes-job, long-jobs skill, OpenCode bridge, patch); agent ih instalira uz provjere i javi što je napisao, preskočio i što treba tebi. Dijalog na hrvatskom, s objašnjenjem po datoteci i uputom kako se poništi.

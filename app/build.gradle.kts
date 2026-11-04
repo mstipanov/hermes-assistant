@@ -36,7 +36,7 @@ android {
         applicationId = "hr.sting.hermes"
         minSdk = 26
         targetSdk = 36
-        versionCode = 89
+        versionCode = 90
         versionName = "0.59"
         // The in-app updater reads <channel base>/version and only installs APKs from that same
         // host. The build type no longer picks the channel: Settings does, so a beta install can
