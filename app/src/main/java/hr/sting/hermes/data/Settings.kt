@@ -8,6 +8,25 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
+/**
+ * The update channel the user follows. The installed build no longer decides it: a beta build can
+ * follow stable (and the other way round), which is the whole point of making it a setting.
+ */
+@Serializable
+enum class UpdateChannel {
+    STABLE,
+    BETA;
+
+    companion object {
+        /**
+         * Only the build variant that carries the `-beta` version suffix starts on Beta; every
+         * other install starts on Stable. An explicit choice in Settings survives updates.
+         */
+        fun defaultFor(versionName: String): UpdateChannel =
+            if (versionName.contains("-beta", ignoreCase = true)) BETA else STABLE
+    }
+}
+
 @Serializable
 data class AppSettings(
     /**
@@ -50,6 +69,8 @@ data class AppSettings(
      */
     val fcmToken: String = "",
     val hasCompletedOnboarding: Boolean = false,
+    /** Which distributor channel the updater polls; independent of the installed build type. */
+    val updateChannel: UpdateChannel = UpdateChannel.defaultFor(BuildConfig.VERSION_NAME),
 ) {
     val isConfigured: Boolean
         get() = serverUrl.isNotBlank() &&

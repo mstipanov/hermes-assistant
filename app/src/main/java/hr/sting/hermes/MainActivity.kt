@@ -232,6 +232,7 @@ class MainActivity : ComponentActivity() {
                             onTestTts = core::testTts,
                             onCheckUpdate = core::checkForUpdates,
                             onInstallUpdate = core::installUpdate,
+                            onSetUpdateChannel = core::setUpdateChannel,
                             onOpenActionPermissions = core::openActionPermissions,
                             onInstallBootstrap = core::installJobBundle,
                         )

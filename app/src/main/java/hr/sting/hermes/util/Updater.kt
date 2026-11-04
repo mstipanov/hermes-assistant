@@ -11,7 +11,11 @@ import android.os.Build
 import android.os.Environment
 import hr.sting.hermes.BuildConfig
 import hr.sting.hermes.R
+import hr.sting.hermes.data.UpdateChannel
+import hr.sting.hermes.data.UpdateCheck
 import hr.sting.hermes.data.UpdateInfo
+import hr.sting.hermes.data.UpdateOutcome
+import hr.sting.hermes.data.updateOutcome
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -23,24 +27,35 @@ import java.net.URL
 import java.security.MessageDigest
 
 /**
- * Checks the public distributor endpoint and installs the newer APK.
- * Stable builds use the stable channel, beta builds the beta channel — both from
- * BuildConfig.UPDATE_BASE_URL, so a beta never crosses over to stable. A self-hoster points
- * that constant at their own distributor, or builds with -PwithUpdater=false, in which case
- * [BuildConfig.UPDATE_ENABLED] is false and nothing here ever runs.
+ * Checks the distributor endpoint of the channel the user chose and installs a newer APK.
+ * Stable and Beta each have their own default base (BuildConfig.UPDATE_BASE_URL and
+ * BuildConfig.UPDATE_BETA_BASE_URL), so the build type no longer ties an install to one channel.
+ * A self-hoster points both fields at their own distributor, or builds with -PwithUpdater=false,
+ * in which case [BuildConfig.UPDATE_ENABLED] is false and nothing here ever runs.
  * The dashboard API token is deliberately not used here: the distributor's
  * /version and /apk paths are public.
  */
 object Updater {
-    private val updateBase = BuildConfig.UPDATE_BASE_URL.trimEnd('/')
-    private val versionUrl = "$updateBase/version"
-    private val updateHost = Uri.parse(updateBase).host.orEmpty()
     private const val APK_MIME = "application/vnd.android.package-archive"
     private val SHA256 = Regex("[0-9a-fA-F]{64}")
 
-    suspend fun check(context: Context, currentVersionCode: Int): UpdateInfo? = withContext(Dispatchers.IO) {
-        if (!BuildConfig.UPDATE_ENABLED) return@withContext null
-        val connection = (URL("$versionUrl?t=${System.currentTimeMillis()}").openConnection()
+    /** The base URL for [channel]. Kept pure so the channel choice is easy to test. */
+    fun baseUrl(channel: UpdateChannel): String = when (channel) {
+        UpdateChannel.STABLE -> BuildConfig.UPDATE_BASE_URL
+        UpdateChannel.BETA -> BuildConfig.UPDATE_BETA_BASE_URL
+    }.trimEnd('/')
+
+    suspend fun check(
+        context: Context,
+        currentVersionCode: Int,
+        channel: UpdateChannel,
+    ): UpdateCheck = withContext(Dispatchers.IO) {
+        if (!BuildConfig.UPDATE_ENABLED) {
+            throw IOException(context.getString(R.string.update_check_failed))
+        }
+        val updateBase = baseUrl(channel)
+        val updateHost = Uri.parse(updateBase).host.orEmpty()
+        val connection = (URL("$updateBase/version?t=${System.currentTimeMillis()}").openConnection()
             as HttpURLConnection).apply {
             connectTimeout = 15_000
             readTimeout = 15_000
@@ -61,8 +76,20 @@ object Updater {
             val json = JSONObject(body)
             val latestCode = json.optInt("versionCode", 0)
             val latestName = json.optString("versionName").trim()
+            if (latestCode <= 0) {
+                throw IOException(context.getString(R.string.update_server_invalid))
+            }
+            val outcome = updateOutcome(currentVersionCode, latestCode)
+            val channelVersionName = latestName.ifBlank { latestCode.toString() }
+            // Equal and older builds are answers too: return them so Settings can say what the
+            // channel serves instead of pretending the check found nothing.
+            if (outcome != UpdateOutcome.NEWER) {
+                return@withContext UpdateCheck(outcome, channelVersionName, latestCode)
+            }
             val apkUrl = json.optString("apkUrl").trim()
-            if (latestCode <= currentVersionCode || apkUrl.isBlank()) return@withContext null
+            if (apkUrl.isBlank()) {
+                throw IOException(context.getString(R.string.update_apk_missing))
+            }
             val parsed = Uri.parse(apkUrl)
             if (parsed.scheme != "https" || parsed.host != updateHost) {
                 throw IOException(context.getString(R.string.unexpected_apk_url, apkUrl))
@@ -76,12 +103,17 @@ object Updater {
                     array.optString(index).trim().takeIf { it.isNotEmpty() }?.let(::add)
                 }
             }
-            UpdateInfo(
-                versionName = latestName.ifBlank { latestCode.toString() },
+            UpdateCheck(
+                outcome = outcome,
+                versionName = channelVersionName,
                 versionCode = latestCode,
-                apkUrl = apkUrl,
-                changelog = changelog,
-                sha256 = sha256,
+                info = UpdateInfo(
+                    versionName = channelVersionName,
+                    versionCode = latestCode,
+                    apkUrl = apkUrl,
+                    changelog = changelog,
+                    sha256 = sha256,
+                ),
             )
         } finally {
             connection.disconnect()
@@ -210,11 +242,10 @@ object Updater {
         val installed = pm.getPackageInfo(context.packageName, flags)
         val expected = signerDigests(installed)
         val actual = signerDigests(archive)
-        if (archive.packageName != context.packageName ||
-            expected.isEmpty() ||
-            actual.isEmpty() ||
-            expected != actual
-        ) {
+        if (archive.packageName != context.packageName) {
+            throw IOException(context.getString(R.string.apk_package_mismatch))
+        }
+        if (expected.isEmpty() || actual.isEmpty() || expected != actual) {
             throw IOException(context.getString(R.string.apk_signature_mismatch))
         }
     }

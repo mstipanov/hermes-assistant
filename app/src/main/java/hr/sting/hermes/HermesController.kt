@@ -42,6 +42,7 @@ import hr.sting.hermes.data.QueuedMessage
 import hr.sting.hermes.data.SessionRow
 import hr.sting.hermes.data.ThreadReturn
 import hr.sting.hermes.data.ThreadState
+import hr.sting.hermes.data.UpdateChannel
 import hr.sting.hermes.data.listToReturnTo
 import hr.sting.hermes.data.ENGINE_OPENCODE
 import hr.sting.hermes.data.JOB_MARKER
@@ -3795,25 +3796,30 @@ class HermesController(private val app: Application) {
         // A -PwithUpdater=false build has no channel: never poll and never show update state.
         if (!BuildConfig.UPDATE_ENABLED) return
         if (_ui.value.update.checking || _ui.value.update.downloading) return
+        val channel = settingsStore.current.updateChannel
         _ui.update {
             it.copy(
                 update = it.update.copy(
                     checking = true,
                     error = null,
-                    upToDate = false,
+                    outcome = null,
+                    channelVersionName = null,
+                    channelVersionCode = null,
                     available = null,
                 ),
             )
         }
         scope.launch {
             try {
-                val info = Updater.check(app, BuildConfig.VERSION_CODE)
+                val result = Updater.check(app, BuildConfig.VERSION_CODE, channel)
                 _ui.update {
                     it.copy(
                         update = it.update.copy(
                             checking = false,
-                            available = info,
-                            upToDate = info == null,
+                            available = result.info,
+                            outcome = result.outcome,
+                            channelVersionName = result.versionName,
+                            channelVersionCode = result.versionCode,
                             error = null,
                         ),
                     )
@@ -3830,6 +3836,26 @@ class HermesController(private val app: Application) {
                     )
                 }
             }
+        }
+    }
+
+    /** Persist the chosen channel and drop the previous channel's check, so "Na kanalu" is —. */
+    fun setUpdateChannel(channel: UpdateChannel) {
+        if (!BuildConfig.UPDATE_ENABLED) return
+        val updated = settingsStore.current.copy(updateChannel = channel)
+        settingsStore.save(updated)
+        _ui.update {
+            it.copy(
+                settings = updated,
+                update = it.update.copy(
+                    checking = false,
+                    available = null,
+                    outcome = null,
+                    channelVersionName = null,
+                    channelVersionCode = null,
+                    error = null,
+                ),
+            )
         }
     }
 
@@ -3877,7 +3903,9 @@ class HermesController(private val app: Application) {
                             downloading = false,
                             progress = null,
                             available = null,
-                            upToDate = false,
+                            outcome = null,
+                            channelVersionName = null,
+                            channelVersionCode = null,
                         ),
                         notice = app.getString(R.string.installer_opened),
                     )

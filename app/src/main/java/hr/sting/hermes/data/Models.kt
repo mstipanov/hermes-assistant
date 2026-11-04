@@ -352,6 +352,27 @@ data class UpdateInfo(
     val sha256: String? = null,
 )
 
+/** How the channel build compares with the one installed. Equal is a real answer, not silence. */
+enum class UpdateOutcome { NEWER, SAME, OLDER }
+
+fun updateOutcome(installedVersionCode: Int, channelVersionCode: Int): UpdateOutcome = when {
+    channelVersionCode > installedVersionCode -> UpdateOutcome.NEWER
+    channelVersionCode < installedVersionCode -> UpdateOutcome.OLDER
+    else -> UpdateOutcome.SAME
+}
+
+/**
+ * What a check found on the selected channel. [info] is set only for [UpdateOutcome.NEWER],
+ * because only a newer build can be installed; the version fields are always filled so Settings
+ * can say which build the channel currently serves.
+ */
+data class UpdateCheck(
+    val outcome: UpdateOutcome,
+    val versionName: String,
+    val versionCode: Int,
+    val info: UpdateInfo? = null,
+)
+
 /**
  * A job thread opened on top of the home conversation.
  *
@@ -423,7 +444,10 @@ data class UpdateUiState(
     val available: UpdateInfo? = null,
     val downloading: Boolean = false,
     val progress: Float? = null,
-    val upToDate: Boolean = false,
+    /** Null before the first check, so Settings can show "—" instead of guessing the channel build. */
+    val outcome: UpdateOutcome? = null,
+    val channelVersionName: String? = null,
+    val channelVersionCode: Int? = null,
     val error: String? = null,
 )
 

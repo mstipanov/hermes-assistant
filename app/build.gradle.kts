@@ -38,14 +38,22 @@ android {
         targetSdk = 36
         versionCode = 85
         versionName = "0.59"
-        // The in-app updater reads <UPDATE_BASE_URL>/version and only installs APKs from that
-        // host. The beta build type overrides it so betas update from the beta channel.
+        // The in-app updater reads <channel base>/version and only installs APKs from that same
+        // host. The build type no longer picks the channel: Settings does, so a beta install can
+        // follow stable and a stable install can follow betas. These two fields are that
+        // channel's defaults.
         //
-        // SELF-HOSTING: this default is this project's own distributor. Anyone building the app
-        // for their own server must point UPDATE_BASE_URL at their distributor (it must publish
-        // /version and host the APK itself), or build with -PwithUpdater=false to drop the
-        // updater, the update check and the Settings entry entirely.
+        // SELF-HOSTING: these defaults point at this project's own distributor. Anyone building
+        // the app for their own server must point both UPDATE_BASE_URL (Stable) and
+        // UPDATE_BETA_BASE_URL (Beta) at their distributor (it must publish /version and host the
+        // APK itself), or build with -PwithUpdater=false to drop the updater, the update check
+        // and the Settings entry entirely.
         buildConfigField("String", "UPDATE_BASE_URL", "\"https://hermes-assistant.sting.hr\"")
+        buildConfigField(
+            "String",
+            "UPDATE_BETA_BASE_URL",
+            "\"https://hermes-beta.sting.hr\"",
+        )
         buildConfigField("boolean", "UPDATE_ENABLED", withUpdater.toString())
         // Push is optional too: -PwithFcm=false leaves Firebase out of the build — the messaging
         // service stays disabled in the manifest, no token is ever requested, and device_status
@@ -88,7 +96,6 @@ android {
             initWith(getByName("release"))
             versionNameSuffix = "-beta" + (project.findProperty("betaNumber") as String? ?: "1")
             signingConfig = signingConfigs.findByName("release")
-            buildConfigField("String", "UPDATE_BASE_URL", "\"https://hermes-beta.sting.hr\"")
         }
     }
 

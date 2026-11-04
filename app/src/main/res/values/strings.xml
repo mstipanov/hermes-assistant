@@ -286,6 +286,15 @@
     <string name="up_to_date">The app is up to date (%1$s).</string>
     <string name="update_error">Update: %1$s</string>
     <string name="update_available">Version %1$s is available.</string>
+    <string name="update_state">Installed: %1$s (%2$d) · Channel: %3$s · On channel: %4$s</string>
+    <string name="update_channel">Channel</string>
+    <string name="update_channel_stable">Stable</string>
+    <string name="update_channel_beta">Beta</string>
+    <string name="update_channel_desc">Choose the channel to follow. Stable gets finished releases, Beta gets new test builds.</string>
+    <string name="update_channel_value">%1$s (%2$d)</string>
+    <string name="update_channel_unknown">—</string>
+    <string name="update_same_version">You\'re already on the latest version of this channel.</string>
+    <string name="update_channel_older">The channel offers an older version %1$s (%2$d). Android cannot install an older version over a newer one — going back means uninstalling the app or installing the older APK by hand.</string>
     <string name="download_and_install">Download and install</string>
     <string name="downloading">Downloading…</string>
     <string name="downloading_progress">Downloading… %1$d%%</string>
@@ -426,6 +435,8 @@
 
     <!-- Updates -->
     <string name="update_server_http">The update server returned HTTP %1$d</string>
+    <string name="update_server_invalid">The update server did not return a valid version.</string>
+    <string name="update_apk_missing">The update server did not provide an APK URL.</string>
     <string name="unexpected_apk_url">The server offered an APK from an unexpected address (%1$s).</string>
     <string name="download_manager_unavailable">DownloadManager is not available</string>
     <string name="update_download_title">Hermes %1$s</string>
@@ -435,6 +446,7 @@
     <string name="download_timeout">The download is taking too long</string>
     <string name="checksum_mismatch">The APK checksum does not match — installation was stopped.</string>
     <string name="apk_signature_mismatch">The downloaded APK is not signed with the same key as the installed app — installation was stopped.</string>
+    <string name="apk_package_mismatch">The downloaded APK is a different app (different package) — installation was stopped.</string>
 
     <!-- Voice service and notifications -->
     <string name="mic_permission_not_granted">Microphone permission was not granted. Settings → Permissions → Microphone.</string>

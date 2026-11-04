@@ -91,6 +91,8 @@ import hr.sting.hermes.data.BootstrapBundle
 import hr.sting.hermes.data.BootstrapPlan
 import hr.sting.hermes.data.HermesUiState
 import hr.sting.hermes.data.LinkState
+import hr.sting.hermes.data.UpdateChannel
+import hr.sting.hermes.data.UpdateOutcome
 import hr.sting.hermes.util.AppLog
 import hr.sting.hermes.util.AssistantSettings
 import hr.sting.hermes.util.PromptLog
@@ -129,6 +131,7 @@ fun SettingsScreen(
     onTestTts: () -> Unit,
     onCheckUpdate: () -> Unit,
     onInstallUpdate: () -> Unit,
+    onSetUpdateChannel: (UpdateChannel) -> Unit,
     onOpenActionPermissions: () -> Unit,
     onInstallBootstrap: (String) -> Unit,
 ) {
@@ -726,9 +729,57 @@ fun SettingsScreen(
                 }
 
                 SettingsPage.UPDATES -> {
+                    val channelLabel = stringResource(
+                        if (draft.updateChannel == UpdateChannel.BETA) {
+                            R.string.update_channel_beta
+                        } else {
+                            R.string.update_channel_stable
+                        },
+                    )
+                    val channelVersion = state.update.channelVersionName?.let { name ->
+                        stringResource(
+                            R.string.update_channel_value,
+                            name,
+                            state.update.channelVersionCode ?: 0,
+                        )
+                    } ?: stringResource(R.string.update_channel_unknown)
+                    // Always visible, before any check: what is installed, which channel follows,
+                    // and what that channel last answered. "—" means no check has run yet.
                     Text(
-                        stringResource(R.string.version) + ": ${BuildConfig.VERSION_NAME}",
+                        stringResource(
+                            R.string.update_state,
+                            BuildConfig.VERSION_NAME,
+                            BuildConfig.VERSION_CODE,
+                            channelLabel,
+                            channelVersion,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    SettingsSubLabel(stringResource(R.string.update_channel))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = draft.updateChannel == UpdateChannel.STABLE,
+                            onClick = {
+                                draft = draft.copy(updateChannel = UpdateChannel.STABLE)
+                                onSetUpdateChannel(UpdateChannel.STABLE)
+                            },
+                            enabled = !state.update.checking && !state.update.downloading,
+                            label = { Text(stringResource(R.string.update_channel_stable)) },
+                        )
+                        FilterChip(
+                            selected = draft.updateChannel == UpdateChannel.BETA,
+                            onClick = {
+                                draft = draft.copy(updateChannel = UpdateChannel.BETA)
+                                onSetUpdateChannel(UpdateChannel.BETA)
+                            },
+                            enabled = !state.update.checking && !state.update.downloading,
+                            label = { Text(stringResource(R.string.update_channel_beta)) },
+                        )
+                    }
+                    Text(
+                        stringResource(R.string.update_channel_desc),
                         style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     OutlinedButton(
                         onClick = onCheckUpdate,
@@ -743,13 +794,6 @@ fun SettingsScreen(
                             },
                         )
                     }
-                    if (state.update.upToDate) {
-                        Text(
-                            stringResource(R.string.up_to_date, BuildConfig.VERSION_NAME),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
                     state.update.error?.let { error ->
                         Text(
                             stringResource(R.string.update_error, error),
@@ -757,28 +801,49 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.error,
                         )
                     }
-                    state.update.available?.let { info ->
-                        Text(
-                            stringResource(R.string.update_available, info.versionName),
+                    when (state.update.outcome) {
+                        UpdateOutcome.NEWER -> state.update.available?.let { info ->
+                            Text(
+                                stringResource(R.string.update_available, info.versionName),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            info.changelog.take(4).forEach { line ->
+                                Text("• $line", style = MaterialTheme.typography.labelSmall)
+                            }
+                            Button(
+                                onClick = onInstallUpdate,
+                                enabled = !state.update.downloading,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    if (state.update.downloading) {
+                                        stringResource(R.string.downloading)
+                                    } else {
+                                        stringResource(R.string.download_and_install)
+                                    },
+                                )
+                            }
+                        }
+
+                        // Equal is an honest, non-error answer — not the old silent null.
+                        UpdateOutcome.SAME -> Text(
+                            stringResource(R.string.update_same_version),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary,
                         )
-                        info.changelog.take(4).forEach { line ->
-                            Text("• $line", style = MaterialTheme.typography.labelSmall)
-                        }
-                        Button(
-                            onClick = onInstallUpdate,
-                            enabled = !state.update.downloading,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(
-                                if (state.update.downloading) {
-                                    stringResource(R.string.downloading)
-                                } else {
-                                    stringResource(R.string.download_and_install)
-                                },
-                            )
-                        }
+
+                        UpdateOutcome.OLDER -> Text(
+                            stringResource(
+                                R.string.update_channel_older,
+                                state.update.channelVersionName.orEmpty(),
+                                state.update.channelVersionCode ?: 0,
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+
+                        null -> Unit
                     }
                     if (state.update.downloading) {
                         val progress = state.update.progress

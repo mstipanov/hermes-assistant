@@ -137,19 +137,21 @@ in the manifest and reports `fcm_token: ""`. Local notifications still appear wh
 
 ## 5. Update channel (optional)
 
-The in-app updater polls `<UPDATE_BASE_URL>/version` and only installs an APK served from that same
-host. The default points at this project's own distributor, so a build for your server must either:
+The in-app updater polls `<channel base>/version` for the channel chosen in Settings → Ažuriranje
+and only installs an APK served from that same host. Stable and Beta each have a default base
+pointing at this project's own distributor, so a build for your server must either:
 
-- **point it at your distributor** — edit `UPDATE_BASE_URL` in `app/build.gradle.kts` (both the
-  default and the `beta` build type override it); the endpoint must answer
+- **point both channels at your distributor** — edit `UPDATE_BASE_URL` (Stable) and
+  `UPDATE_BETA_BASE_URL` (Beta) in `app/build.gradle.kts`; both may be the same host. The endpoint
+  must answer
   `{"versionCode": 74, "versionName": "0.56", "apkUrl": "https://updates.example.com/Hermes-0.56.apk", "sha256": "…", "changelog": ["…"]}`
   with `apkUrl` on the same host, or
 - **drop the updater** — `./gradlew :app:assembleBeta -PbetaNumber=1 -PwithUpdater=false`. The
   Settings entry disappears, the check is never issued, and updates come from wherever you install
   the APK from.
 
-The updater refuses any APK not signed with the key of the installed app, so a foreign channel can
-never silently replace your build — it just yields a download that fails to install.
+The updater refuses any APK whose package or signing key differs from the installed app, so a
+foreign channel can never silently replace your build — it reports the refusal instead.
 
 ## 6. Build
 
@@ -182,7 +184,7 @@ Build switches, all optional and all defaulting to the previous behaviour:
 | `session.list` patch | finished jobs stay on `radi`; `gotovo` never appears |
 | patch not re-applied after `hermes update` | same as above, only after an update |
 | FCM project / `google-services.json` | no push; notifications only while the app runs |
-| own `UPDATE_BASE_URL` or `-PwithUpdater=false` | updater offers a foreign build that the signer check refuses |
+| own `UPDATE_BASE_URL` + `UPDATE_BETA_BASE_URL` or `-PwithUpdater=false` | updater offers a foreign build that the signer check refuses |
 
 ## 8. Android permissions
 
