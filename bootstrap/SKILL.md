@@ -338,6 +338,11 @@ repo. Never report an OpenCode task as finished from its exit code alone.
   'Završeno.\n[hermes-job status: done]', strftime('%s','now'))` in `~/.hermes/state.db` — and the client
   reads the token on its next 60 s poll. Do this only after checking the job's own status file says
   `done`; the row is a display bug, not evidence the work finished.
+  **Scope the repair to `[opencode]` threads** (`select id from sessions where title like '%[opencode]%'`):
+  the token is only read there, and one extra message in a plain thread bumps `last_activity_at`, which is
+  exactly what the activity rule uses — a cosmetic fix turns finished jobs into „radi" and litters the
+  user's real conversations. A backfill that ran across every `⚙` thread has to be undone by deleting the
+  rows it wrote from the non-opencode sessions.
 - **A marker thread is bound to its repo.** It stores the repo as its working folder, so reusing the same
   job/thread name against a different (or deleted) directory makes the next marker turn fail with
   “This chat's working folder no longer exists”. Use a stable repo path per job/thread, and a new

@@ -3,6 +3,9 @@
 Beta builds ship features before they reach the stable release. The app keeps the same package and
 is signed with the same key, so installing a beta replaces the stable build on your phone.
 
+## 0.59-beta4
+- **Status zadatka se čita iz najnovije poruke s oznakom**, a ne iz cijelog prozora zadnjih poruka. Nit koja je završena više ne može ostati crvena zbog stare `DECISION:` linije, a pravo parkiranje i dalje stoji crveno.
+
 ## 0.59-beta3
 - **Back ide jednu razinu po pritisku.** Nit -> popis niti tog zadatka -> ladica iz koje si ušao -> razgovor. Prije se preskakala razina ili padalo ravno u razgovor.
 - **Back na korijenu Postavki vraća u razgovor**, umjesto da zatvori aplikaciju.
