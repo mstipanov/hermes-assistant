@@ -3,6 +3,11 @@
 Beta builds ship features before they reach the stable release. The app keeps the same package and
 is signed with the same key, so installing a beta replaces the stable build on your phone.
 
+## 0.59-beta3
+- **Back ide jednu razinu po pritisku.** Nit -> popis niti tog zadatka -> ladica iz koje si ušao -> razgovor. Prije se preskakala razina ili padalo ravno u razgovor.
+- **Back na korijenu Postavki vraća u razgovor**, umjesto da zatvori aplikaciju.
+- **Ažuriranje ima izbor kanala** (Stabilno/Beta) i uvijek kaže što je našlo: nova verzija, „već si na zadnjoj verziji ovog kanala", ili objašnjenje kad je kanal stariji od instalirane verzije.
+
 ## 0.59-beta2
 - **Popravljena back navigacija za sve ulaze iz liste.** Nit otvorena iz hamburger popisa sesija ili iz „Zadataka" vraća se u taj isti popis na isto mjesto; notifikacijski ulaz i dalje vraća u razgovor. (beta1 je popravljala samo jedan ulaz, ostali su i dalje padali u chat.)
 

@@ -82,7 +82,12 @@ the phone.
    never reach the phone. `include_hidden: true` does **not** bypass it (`_denied_source` filters
    unconditionally), so do not try to fix visibility from the client side.
 4. Review the diff yourself when it finishes. A job's self-report is a claim, not proof: check
-   `git diff`, run the build, and look for the trap the fix usually introduces.
+   `git diff`, run the build, and look for the trap the fix usually introduces. **For a UI job, the
+   claim "verified on the emulator" needs a method in the prompt**: require node-based taps
+   (`uiautomator dump` → find by text → tap its bounds → confirm the screen changed) and one screenshot
+   per step, because a job that taps remembered coordinates reports success from a screenshot of a screen
+   it never left. When the user then says "nothing changed", re-run the exact path he names before
+   patching anything a third time.
 5. Publish — and treat publishing as part of the fix, not an afterthought. A fix the user cannot install
    does not exist: he tests the build on his phone, so **never report something as fixed before a beta
    containing it is live**. Sequence per change: job commits → publish job → `/version` check → one line
