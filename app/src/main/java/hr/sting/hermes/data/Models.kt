@@ -445,6 +445,14 @@ fun listToReturnTo(
     ThreadReturn.DRAWER -> ListReturn(openJob = openJob, drawerOpen = true)
 }
 
+/**
+ * What the level under a job's thread list or a plain session reveals when it is left: the sessions
+ * drawer it was opened from, or the chat. One level per back press — never straight to the chat
+ * because the drawer happened to sit underneath.
+ */
+fun drawerBackTarget(fromDrawer: Boolean): ListReturn =
+    ListReturn(drawerOpen = fromDrawer)
+
 data class UpdateUiState(
     val checking: Boolean = false,
     val available: UpdateInfo? = null,
@@ -511,6 +519,11 @@ data class HermesUiState(
     val openJob: String? = null,
     /** The job sheet was opened from the sessions drawer, so closing it reveals the drawer again. */
     val jobFromDrawer: Boolean = false,
+    /**
+     * A plain conversation was picked in the sessions drawer, so backing out of the chat reopens
+     * that drawer before the next back press closes the app's current screen.
+     */
+    val sessionFromDrawer: Boolean = false,
     /**
      * True while the sessions drawer is open. Kept here for the same reason as [openJob]: a thread
      * picked in the drawer replaces the chat composable, and back must put the drawer back on

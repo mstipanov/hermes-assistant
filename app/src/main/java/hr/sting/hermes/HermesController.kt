@@ -43,6 +43,7 @@ import hr.sting.hermes.data.SessionRow
 import hr.sting.hermes.data.ThreadReturn
 import hr.sting.hermes.data.ThreadState
 import hr.sting.hermes.data.UpdateChannel
+import hr.sting.hermes.data.drawerBackTarget
 import hr.sting.hermes.data.listToReturnTo
 import hr.sting.hermes.data.ENGINE_OPENCODE
 import hr.sting.hermes.data.JOB_MARKER
@@ -1328,13 +1329,22 @@ class HermesController(private val app: Application) {
         }
     }
 
-    fun selectSession(storedId: String) {
+    fun selectSession(storedId: String, fromDrawer: Boolean = false) {
         // A switch replaces the home conversation, so an open thread is closed first.
         closeThread()
         awaitingAutoListen = false
         autoListenJob?.cancel()
         // Queued text belongs to the conversation it was typed in and must never be posted into a different one.
-        _ui.update { it.copy(queued = emptyList()) }
+        // A session picked in the drawer keeps that drawer behind the chat: back reveals it once
+        // more before the next press leaves the chat.
+        _ui.update {
+            it.copy(
+                queued = emptyList(),
+                drawerOpen = false,
+                sessionFromDrawer = fromDrawer,
+                jobFromDrawer = false,
+            )
+        }
         // Leaving the conversation must also stop the server turn (see newChat()); otherwise
         // the abandoned turn keeps running and spending tokens in a session nobody watches.
         if (_ui.value.running) interrupt()
@@ -1481,7 +1491,12 @@ class HermesController(private val app: Application) {
     fun openJob(jobKey: String, fromDrawer: Boolean = false) {
         if (jobKey.isBlank()) return
         _ui.update {
-            it.copy(openJob = jobKey, drawerOpen = false, jobFromDrawer = fromDrawer)
+            it.copy(
+                openJob = jobKey,
+                drawerOpen = false,
+                jobFromDrawer = fromDrawer,
+                sessionFromDrawer = false,
+            )
         }
     }
 
@@ -1493,7 +1508,10 @@ class HermesController(private val app: Application) {
     fun closeJob() {
         _ui.update {
             if (it.openJob == null) it
-            else it.copy(openJob = null, drawerOpen = it.jobFromDrawer, jobFromDrawer = false)
+            else {
+                val back = drawerBackTarget(it.jobFromDrawer)
+                it.copy(openJob = null, drawerOpen = back.drawerOpen, jobFromDrawer = false)
+            }
         }
     }
 
@@ -1502,12 +1520,16 @@ class HermesController(private val app: Application) {
      * thread picked in it can put the same drawer back on screen when it closes.
      */
     fun openDrawer() {
-        _ui.update { if (it.drawerOpen) it else it.copy(drawerOpen = true) }
+        // The drawer is now the visible level; whatever was selected from it is behind this one.
+        _ui.update { it.copy(drawerOpen = true, sessionFromDrawer = false) }
     }
 
     /** Close the sessions drawer and go back to the chat. */
     fun closeDrawer() {
-        _ui.update { if (!it.drawerOpen) it else it.copy(drawerOpen = false) }
+        _ui.update {
+            if (!it.drawerOpen && !it.sessionFromDrawer) it
+            else it.copy(drawerOpen = false, sessionFromDrawer = false)
+        }
     }
 
     /**
@@ -1570,6 +1592,11 @@ class HermesController(private val app: Application) {
                 // point returns to the chat, so a list left open earlier must not reappear.
                 openJob = list.openJob,
                 drawerOpen = list.drawerOpen,
+                // A thread always owns the next back press: a plain session's drawer marker belongs
+                // to the chat underneath, not to this screen. Keep the job's own drawer marker only
+                // when that job list is still the level behind the thread.
+                sessionFromDrawer = false,
+                jobFromDrawer = list.openJob != null && it.jobFromDrawer,
                 // The visible queue is the thread's now; the home queue waits in the snapshot.
                 queued = emptyList(),
             )
@@ -1606,6 +1633,8 @@ class HermesController(private val app: Application) {
                     threadReturn = ThreadReturn.CHAT,
                     openJob = list.openJob,
                     drawerOpen = list.drawerOpen,
+                    sessionFromDrawer = false,
+                    jobFromDrawer = list.openJob != null && state.jobFromDrawer,
                 )
             } else {
                 state.copy(
@@ -1613,6 +1642,8 @@ class HermesController(private val app: Application) {
                     threadReturn = ThreadReturn.CHAT,
                     openJob = list.openJob,
                     drawerOpen = list.drawerOpen,
+                    sessionFromDrawer = false,
+                    jobFromDrawer = list.openJob != null && state.jobFromDrawer,
                     currentRuntimeId = snapshot.runtimeId,
                     currentStoredId = snapshot.storedId,
                     title = snapshot.title,

@@ -127,7 +127,7 @@ fun ChatScreen(
     state: HermesUiState,
     onConnect: () -> Unit,
     onNewChat: () -> Unit,
-    onSelectSession: (String) -> Unit,
+    onSelectSession: (String, Boolean) -> Unit,
     onRenameSession: (String, String) -> Unit,
     onOpenThread: (String, ThreadReturn) -> Unit,
     onOpenJob: (String, Boolean) -> Unit,
@@ -280,7 +280,8 @@ fun ChatScreen(
                     },
                     onSelectSession = { id ->
                         onCloseDrawer()
-                        onSelectSession(id)
+                        // Picked in the sessions drawer: back reopens this same drawer.
+                        onSelectSession(id, true)
                     },
                     onRenameSession = onRenameSession,
                     onOpenJob = { key, _ ->

@@ -206,7 +206,11 @@ fun SettingsScreen(
     val readyToSave = draft.serverUrl.isNotBlank() &&
         (draft.apiToken.isNotBlank() || (draft.username.isNotBlank() && draft.password.isNotBlank()))
 
-    BackHandler(enabled = page != SettingsPage.HOME) { page = SettingsPage.HOME }
+    // Back always has a level to leave: a settings subpage returns to the settings root, and the
+    // root returns to the chat. Letting the root fall through to the activity would leave the app.
+    BackHandler {
+        if (page == SettingsPage.HOME) onClose() else page = SettingsPage.HOME
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,

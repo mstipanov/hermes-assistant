@@ -151,9 +151,10 @@ class MainActivity : ComponentActivity() {
                     if (state.showActionPermissions) core.closeActionPermissions()
                     if (state.showOnboarding) core.closeOnboarding()
                     pendingSessionId = null
-                    // A job thread is its own screen on top of the home conversation: opening it
-                    // must not switch the session the user was talking in, and closing it returns
-                    // to whatever view (chat or orb) the home conversation was on.
+                    // A job thread is its own screen on top of the chat: opening it must not switch
+                    // the session the user was talking in, but back from a notification's thread
+                    // lands on the conversation, never on the orb or a list left open earlier.
+                    mode = "chat"
                     core.openThread(jobId)
                 }
 
@@ -242,7 +243,7 @@ class MainActivity : ComponentActivity() {
                                 state = state,
                                 onConnect = core::connect,
                                 onNewChat = core::newChat,
-                                onSelectSession = core::selectSession,
+                                onSelectSession = { id, fromDrawer -> core.selectSession(id, fromDrawer) },
                                 onRenameSession = core::renameSession,
                                 onOpenThread = { id, from -> core.openThread(id, from) },
                                 onOpenJob = { key, fromDrawer -> core.openJob(key, fromDrawer) },
@@ -270,8 +271,14 @@ class MainActivity : ComponentActivity() {
                                 onLoadOlder = core::loadOlderMessages,
                                 onRefreshHistory = core::refreshTranscript,
                                 onBackToVoice = {
-                                    core.stopVoice()
-                                    mode = "voice"
+                                    if (state.sessionFromDrawer) {
+                                        // The conversation was picked in the sessions drawer: one
+                                        // press reveals that drawer again, the next one closes it.
+                                        core.openDrawer()
+                                    } else {
+                                        core.stopVoice()
+                                        mode = "voice"
+                                    }
                                 },
                             )
                         }

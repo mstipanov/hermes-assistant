@@ -47,4 +47,60 @@ class ThreadReturnTest {
         assertNull(target.openJob)
         assertFalse(target.drawerOpen)
     }
+
+    @Test
+    fun `a drawer job thread unwinds thread then job list then drawer then chat`() {
+        // Thread -> the job's own thread list. The drawer stays behind the job list.
+        val afterThread = listToReturnTo(
+            ThreadReturn.SHEET,
+            openJob = "Hermes Assistant",
+            drawerOpen = false,
+        )
+        assertEquals("Hermes Assistant", afterThread.openJob)
+        assertFalse(afterThread.drawerOpen)
+
+        // Job list -> the drawer it was opened from.
+        val afterJob = drawerBackTarget(fromDrawer = true)
+        assertNull(afterJob.openJob)
+        assertTrue(afterJob.drawerOpen)
+
+        // Drawer -> chat: the next back press reveals no list at all.
+        val afterDrawer = listToReturnTo(ThreadReturn.CHAT, null, drawerOpen = afterJob.drawerOpen)
+        assertNull(afterDrawer.openJob)
+        assertFalse(afterDrawer.drawerOpen)
+    }
+
+    @Test
+    fun `a job thread opened from a task sheet returns to its list and then the chat`() {
+        // Thread -> the job's thread list, with no drawer behind it.
+        val afterThread = listToReturnTo(ThreadReturn.SHEET, "Tetris", drawerOpen = false)
+        assertEquals("Tetris", afterThread.openJob)
+        assertFalse(afterThread.drawerOpen)
+
+        // Job list -> the sheet's owner (the chat); it was not picked in the drawer.
+        val afterJob = drawerBackTarget(fromDrawer = false)
+        assertNull(afterJob.openJob)
+        assertFalse(afterJob.drawerOpen)
+    }
+
+    @Test
+    fun `a notification thread clears both lists even when they were open earlier`() {
+        val target = listToReturnTo(
+            ThreadReturn.CHAT,
+            openJob = "Tetris",
+            drawerOpen = true,
+        )
+
+        assertNull(target.openJob)
+        assertFalse(target.drawerOpen)
+    }
+
+    @Test
+    fun `a plain session picked in the drawer returns to the drawer and then the chat`() {
+        val afterSession = drawerBackTarget(fromDrawer = true)
+        assertTrue(afterSession.drawerOpen)
+
+        val afterDrawer = drawerBackTarget(fromDrawer = false)
+        assertFalse(afterDrawer.drawerOpen)
+    }
 }
