@@ -1,7 +1,7 @@
 package hr.sting.hermes.voice
 
 import android.content.Context
-import android.media.AudioAttributes
+import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
@@ -24,6 +24,7 @@ import java.util.concurrent.atomic.AtomicInteger
 class AndroidTtsPlayer(context: Context) {
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val ttsAudio = TtsAudio(appContext)
     private var engine: TextToSpeech? = null
     private val buffer = StringBuilder()
 
@@ -108,6 +109,7 @@ class AndroidTtsPlayer(context: Context) {
         buffer.clear()
         doneSent = false
         runCatching { engine?.stop() }
+        ttsAudio.stop()
     }
 
     fun shutdown() {
@@ -175,12 +177,7 @@ class AndroidTtsPlayer(context: Context) {
         )
         tts.setSpeechRate(1.0f)
         tts.setPitch(1.0f)
-        tts.setAudioAttributes(
-            AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                .build(),
-        )
+        tts.setAudioAttributes(ttsAudio.attributes)
         tts.setOnUtteranceProgressListener(
             object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {
@@ -234,8 +231,11 @@ class AndroidTtsPlayer(context: Context) {
 
     private fun applyVoice(id: String?) {
         val tts = engine ?: return
+        // Changing the voice must not drop the guidance attributes: the engine
+        // may reset them, and a plain media stream is silent in Android Auto.
         if (id == null) {
             tts.setLanguage(Locale.forLanguageTag("hr-HR"))
+            tts.setAudioAttributes(ttsAudio.attributes)
             VoiceDiagnostics.update {
                 it.copy(lastTts = "android ready (${tts.voice?.name ?: "default"})")
             }
@@ -243,6 +243,7 @@ class AndroidTtsPlayer(context: Context) {
         }
         val voice = runCatching { tts.voices }.getOrNull()?.firstOrNull { it.name == id } ?: return
         runCatching { tts.voice = voice }
+        tts.setAudioAttributes(ttsAudio.attributes)
         VoiceDiagnostics.update { it.copy(lastTts = "android ready (${voice.name})") }
     }
 
@@ -287,6 +288,13 @@ class AndroidTtsPlayer(context: Context) {
     private fun speakChunk(chunk: String) {
         if (stopped) return
         val tts = engine ?: return
+        // Focus and the guidance attributes belong to the utterance, not to
+        // the activity: request them here, right before speak().
+        ttsAudio.start(
+            onFocusChange = { change -> handleFocusChange(change) },
+            onMediaStop = ::stop,
+        )
+        runCatching { tts.setAudioAttributes(ttsAudio.attributes) }
         val id = UUID.randomUUID().toString()
         pendingUtterances.incrementAndGet()
         val result = tts.speak(chunk, TextToSpeech.QUEUE_ADD, null, id)
@@ -301,6 +309,7 @@ class AndroidTtsPlayer(context: Context) {
         if (doneSent || stopped) return
         doneSent = true
         speaking = false
+        ttsAudio.stop()
         VoiceDiagnostics.update { it.copy(lastTts = "android done") }
         onDone?.invoke()
     }
@@ -308,8 +317,31 @@ class AndroidTtsPlayer(context: Context) {
     private fun fail(message: String) {
         if (reportedError || stopped) return
         reportedError = true
+        ttsAudio.stop()
         VoiceDiagnostics.update { it.copy(lastTts = "failed: $message") }
         AppLog.add("android tts: $message")
         onError?.invoke(message)
+    }
+
+    /**
+     * A permanent loss stops the reply (as the server player does); a transient
+     * loss only ducks, which the system already applies to guidance audio.
+     */
+    private fun handleFocusChange(change: Int) {
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                AppLog.add("android tts stopped: audio focus lost")
+                VoiceDiagnostics.update { it.copy(lastTts = "android stopped (audio focus)") }
+                stop()
+                onDone?.invoke()
+            }
+
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK,
+            -> VoiceDiagnostics.update { it.copy(lastTts = "android ducked (audio focus)") }
+
+            AudioManager.AUDIOFOCUS_GAIN ->
+                VoiceDiagnostics.update { it.copy(lastTts = "android speaking") }
+        }
     }
 }

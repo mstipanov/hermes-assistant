@@ -14,6 +14,8 @@ data class VoiceDiagState(
     val lastMicTest: String? = null,
     val lastTts: String? = null,
     val lastStt: String? = null,
+    /** Car mode / Android Auto projection, logged only to explain a silent car. */
+    val carAudio: String? = null,
     /** Smoothed microphone level, 0–100 %, published by the recorder for Settings → Voice. */
     val micLevel: Int = 0,
 )

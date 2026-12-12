@@ -37,6 +37,9 @@
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>
+        <!-- Diagnostic only: the same provider androidx.car.app.connection.CarConnection
+             reads, so Settings can say whether the phone is projecting to Android Auto. -->
+        <provider android:authorities="androidx.car.app.connection" />
     </queries>
 
     <application

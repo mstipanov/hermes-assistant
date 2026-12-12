@@ -34,6 +34,8 @@
     <string name="toggle_on">on</string>
     <string name="toggle_off">off</string>
     <string name="tts_label">TTS</string>
+    <string name="car_audio">Car audio</string>
+    <string name="car_audio_unchecked">not checked yet</string>
     <string name="stt_label">STT</string>
     <string name="send">Send</string>
     <string name="stop">Stop</string>

@@ -1,13 +1,10 @@
 package hr.sting.hermes.voice
 
 import android.content.Context
-import android.media.AudioAttributes
-import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.media.MediaPlayer
-import android.os.Build
 import hr.sting.hermes.data.HermesJson
 import hr.sting.hermes.data.HermesRest
 import hr.sting.hermes.data.int
@@ -38,7 +35,7 @@ import java.util.concurrent.TimeUnit
  * reply. Stops on barge-in and ducks other audio via audio focus.
  */
 class TtsPlayer(private val context: Context) {
-    private val audioManager = context.getSystemService(AudioManager::class.java)
+    private val audio = TtsAudio(context)
     private val queue = LinkedBlockingQueue<ByteArray>()
     private val sentinel = ByteArray(0)
     private val fullText = StringBuilder()
@@ -48,7 +45,6 @@ class TtsPlayer(private val context: Context) {
     private var writer: ExecutorService? = null
     private var track: AudioTrack? = null
     private var fallbackPlayer: MediaPlayer? = null
-    private var focusRequest: AudioFocusRequest? = null
     private var scope: CoroutineScope? = null
     private var rest: HermesRest? = null
     private var startupFallbackJob: Job? = null
@@ -72,7 +68,7 @@ class TtsPlayer(private val context: Context) {
         pending.clear()
         queue.clear()
         startupFallbackJob?.cancel()
-        requestFocus()
+        audio.start(onFocusChange = { change -> handleFocusChange(change) }, onMediaStop = ::stop)
         AppLog.add("tts start")
         VoiceDiagnostics.update { it.copy(lastTts = "starting") }
         scope.launch(Dispatchers.IO) {
@@ -120,7 +116,10 @@ class TtsPlayer(private val context: Context) {
     }
 
     fun stop() {
-        if (stopped && socket == null && track == null) return
+        if (stopped && socket == null && track == null) {
+            audio.stop()
+            return
+        }
         startupFallbackJob?.cancel()
         stopped = true
         open = false
@@ -139,7 +138,7 @@ class TtsPlayer(private val context: Context) {
         runCatching { fallbackPlayer?.release() }
         fallbackPlayer = null
         focusPaused = false
-        abandonFocus()
+        audio.stop()
         setSpeaking(false)
     }
 
@@ -155,10 +154,6 @@ class TtsPlayer(private val context: Context) {
             AudioFormat.CHANNEL_OUT_MONO,
             AudioFormat.ENCODING_PCM_16BIT,
         ).coerceAtLeast(4_096)
-        val attributes = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_MEDIA)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-            .build()
         val format = AudioFormat.Builder()
             .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
             .setSampleRate(sampleRate)
@@ -167,7 +162,7 @@ class TtsPlayer(private val context: Context) {
         // A larger buffer plus a pre-roll absorbs the gaps between TTS sentences
         // and the start-up latency of the first sentence. Bluetooth needs this.
         val audioTrack = AudioTrack.Builder()
-            .setAudioAttributes(attributes)
+            .setAudioAttributes(audio.attributes)
             .setAudioFormat(format)
             .setBufferSizeInBytes(maxOf(min * 4, 32_768))
             .setTransferMode(AudioTrack.MODE_STREAM)
@@ -243,6 +238,9 @@ class TtsPlayer(private val context: Context) {
                 runCatching { audioTrack.stop() }
                 runCatching { audioTrack.release() }
                 if (track === audioTrack) track = null
+                // The utterance is over: release transient focus even when stop()
+                // was never called. A fallback in flight owns focus from its own start.
+                if (!fallbackActive) audio.stop()
                 setSpeaking(false)
             }
         }
@@ -266,28 +264,6 @@ class TtsPlayer(private val context: Context) {
         if (speaking == value) return
         speaking = value
         onSpeaking?.invoke(value)
-    }
-
-    private fun requestFocus() {
-        val attributes = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_MEDIA)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-            .build()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-                .setAudioAttributes(attributes)
-                .setOnAudioFocusChangeListener { change -> handleFocusChange(change) }
-                .build()
-            focusRequest = request
-            audioManager.requestAudioFocus(request)
-        } else {
-            @Suppress("DEPRECATION")
-            audioManager.requestAudioFocus(
-                { change -> handleFocusChange(change) },
-                AudioManager.STREAM_MUSIC,
-                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK,
-            )
-        }
     }
 
     /**
@@ -317,16 +293,6 @@ class TtsPlayer(private val context: Context) {
         }
     }
 
-    private fun abandonFocus() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            focusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
-        } else {
-            @Suppress("DEPRECATION")
-            audioManager.abandonAudioFocus(null)
-        }
-        focusRequest = null
-    }
-
     @Volatile
     private var fallbackActive = false
 
@@ -343,6 +309,7 @@ class TtsPlayer(private val context: Context) {
         val client = rest
         val coroutineScope = scope
         if (text.isBlank() || client == null || coroutineScope == null || stopped) {
+            audio.stop()
             setSpeaking(false)
             return
         }
@@ -365,12 +332,14 @@ class TtsPlayer(private val context: Context) {
                 val player = MediaPlayer()
                 fallbackPlayer?.release()
                 fallbackPlayer = player
+                player.setAudioAttributes(audio.attributes)
                 player.setDataSource(file.absolutePath)
                 player.setOnCompletionListener {
                     it.release()
                     file.delete()
                     if (fallbackPlayer === it) fallbackPlayer = null
                     VoiceDiagnostics.update { it.copy(lastTts = "fallback finished") }
+                    audio.stop()
                     setSpeaking(false)
                 }
                 player.prepare()
@@ -378,14 +347,20 @@ class TtsPlayer(private val context: Context) {
                     player.release()
                     file.delete()
                     if (fallbackPlayer === player) fallbackPlayer = null
+                    audio.stop()
                     setSpeaking(false)
                     return@launch
                 }
+                audio.start(
+                    onFocusChange = { change -> handleFocusChange(change) },
+                    onMediaStop = ::stop,
+                )
                 player.start()
                 setSpeaking(true)
             } catch (error: Exception) {
                 AppLog.add("tts fallback failed: ${error.message ?: error.javaClass.simpleName}")
                 VoiceDiagnostics.update { it.copy(lastTts = "failed: ${error.message}") }
+                audio.stop()
                 setSpeaking(false)
             } finally {
                 fallbackActive = false

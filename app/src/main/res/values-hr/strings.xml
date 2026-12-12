@@ -34,6 +34,8 @@
     <string name="toggle_on">uključeni</string>
     <string name="toggle_off">isključeni</string>
     <string name="tts_label">TTS</string>
+    <string name="car_audio">Zvuk u automobilu</string>
+    <string name="car_audio_unchecked">još nije provjereno</string>
     <string name="stt_label">STT</string>
     <string name="send">Pošalji</string>
     <string name="stop">Zaustavi</string>

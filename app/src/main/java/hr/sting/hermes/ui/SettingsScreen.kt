@@ -1463,6 +1463,10 @@ private fun VoiceSettingsPage(
             voiceDiag.lastTts?.let { result ->
                 DiagnosticLine(stringResource(R.string.tts_label) + ": " + result)
             }
+            DiagnosticLine(
+                stringResource(R.string.car_audio) + ": " +
+                    (voiceDiag.carAudio ?: stringResource(R.string.car_audio_unchecked)),
+            )
             voiceDiag.lastStt?.let { result ->
                 DiagnosticLine(stringResource(R.string.stt_label) + ": " + result)
             }

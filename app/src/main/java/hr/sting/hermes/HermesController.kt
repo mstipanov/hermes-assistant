@@ -85,6 +85,7 @@ import hr.sting.hermes.voice.HermesService
 import hr.sting.hermes.voice.LiveStt
 import hr.sting.hermes.voice.AndroidTtsPlayer
 import hr.sting.hermes.voice.SpeechText
+import hr.sting.hermes.voice.TtsAudio
 import hr.sting.hermes.voice.TtsPlayer
 import hr.sting.hermes.voice.VoiceDiagnostics
 import hr.sting.hermes.voice.WakeWordDetector
@@ -329,6 +330,9 @@ class HermesController(private val app: Application) {
                 }
             }
         }
+        // Detected once at start and refreshed on every utterance (TtsAudio);
+        // the players never change what they say based on it.
+        VoiceDiagnostics.update { it.copy(carAudio = TtsAudio.describeCarState(app)) }
         tts.onSpeaking = { speaking ->
             ttsSpeaking = speaking
             _ui.update {
