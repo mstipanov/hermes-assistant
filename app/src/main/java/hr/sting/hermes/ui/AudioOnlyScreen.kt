@@ -532,23 +532,9 @@ private fun VoiceActions(
                 Text(stringResource(R.string.cancel))
             }
         }
-    } else if (state.running || voiceState == "speaking") {
-        // Listening is stopped by tapping the orb itself (its icon turns into Stop),
-        // so the separate "stop listening" button is gone.
-        Spacer(Modifier.height(8.dp))
-        FilledTonalButton(
-            onClick = onStop,
-            modifier = Modifier.fillMaxWidth(if (landscape) 1f else 0.72f),
-        ) {
-            Icon(
-                Icons.Filled.Stop,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-            )
-            Spacer(Modifier.size(8.dp))
-            Text(stringResource(R.string.interrupt))
-        }
     }
+    // Speaking and thinking are stopped by tapping the orb itself — its icon turns into Stop and
+    // the hint under the status line says so — so there is no separate „Prekini" button.
 }
 
 @Composable
