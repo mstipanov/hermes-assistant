@@ -225,11 +225,17 @@ every marker message it writes ends with a machine-readable line
 
     [hermes-job status: running|done|failed|needs_decision]
 
-and the client maps that token to `radi` / `gotovo` / `neuspjelo` / `traži odluku`. **Prefer the token over
+The token is appended by the wrapper itself (`marker_turn(..., status=…)`), never requested from the model —
+Hermes paraphrases the wrapper's turn in its reply, so a token asked for in prose would not survive into the
+thread. Because of that split the client has to scan the thread's **last few** messages, not just the newest
+one: the deterministic user turn carries the token, the assistant reply above it does not. The client maps
+that token to `radi` / `gotovo` / `neuspjelo` / `traži odluku`. **Prefer the token over
 anything inferred from prose**, because prose statuses go stale: a `DECISION:` line stays in a thread's last
 message long after the question was answered, so a row keyed on it reads red forever. Fall back to
-`DECISION:`/marker text (and only then to `ended_at`) for threads written before the token existed. That
-view is a list, not an alert — the Telegram message is what reaches the user
+`DECISION:`/marker text (and only then to `ended_at`) for threads written before the token existed — but
+evaluate that fallback on the **newest message that carries any marker**, never on the window joined into
+one blob: a blob scan lets an old DECISION line outrank the later „odgovoreno … (status: done)" marker and
+keeps a finished job red forever. That view is a list, not an alert — the Telegram message is what reaches the user
 while he is doing something else.
 
 The list is a **snapshot**, so a finished job keeps reading `radi` until the app refreshes it. The
@@ -350,6 +356,11 @@ repo. Never report an OpenCode task as finished from its exit code alone.
 - **Never put a backtick or an unbalanced quote in `--answer`**: the shell eats it, the answer arrives
   truncated and the job runs with half an instruction.
 
+- **An interrupted turn can leave a half-applied version bump in the tree.** A prompt whose launch was
+  killed (a cancelled tool call, a turn cut off mid-way) may still have edited `app/build.gradle.kts`, so a
+  beta gets cut on top of a `versionCode`/`versionName` nobody chose — it happened here and only showed up as
+  "2 modified files" before the release job. Before any publish job, read `git status --short` and the
+  version lines, and decide deliberately whether that pending edit is the one to ship.
 - **Never key a job by a second-resolution timestamp alone.** Two jobs launched together overwrite
   each other's status and log; the wrapper appends a short random suffix — keep it if you rewrite it.
 - **Parallel jobs on one repo collide.** Two jobs editing the same file fight over the working tree.

@@ -3,6 +3,9 @@
 Beta builds ship features before they reach the stable release. The app keeps the same package and
 is signed with the same key, so installing a beta replaces the stable build on your phone.
 
+## 0.60-beta1
+- **Glasovni odgovori se čuju i preko Android Auta.** Zvuk se šalje kao navigacijsko navođenje uz stvarni audio fokus, pa ga auto projicira na zvučnike umjesto da ostane na telefonu. U diagnostici piše je li auto-mode prepoznat.
+
 ## 0.59-beta6
 - **Jedan chip po zadatku.** Red s OpenCode niti prikazuje samo „OpenCode ↗" (naziv enginea i ulaz u konzolu), umjesto dva chipa koja su govorila isto.
 
