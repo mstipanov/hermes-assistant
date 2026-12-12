@@ -599,15 +599,14 @@ private fun LastReplyCard(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                // One replay control per card: the speaker button already carries the
+                // „Ponovi odgovor" description, and the screen has its own labelled one below.
                 IconButton(onClick = { onSpeakLast(reply.text) }) {
                     Icon(
                         Icons.Filled.VolumeUp,
                         contentDescription = stringResource(R.string.replay_answer),
                         tint = MaterialTheme.colorScheme.primary,
                     )
-                }
-                TextButton(onClick = { onSpeakLast(reply.text) }) {
-                    Text(stringResource(R.string.replay))
                 }
                 TextButton(onClick = onOpenChat) {
                     Text(stringResource(R.string.open_chat))
