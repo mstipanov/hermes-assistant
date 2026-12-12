@@ -3,6 +3,9 @@
 Beta builds ship features before they reach the stable release. The app keeps the same package and
 is signed with the same key, so installing a beta replaces the stable build on your phone.
 
+## 0.60-beta2
+- **Manje gumba.** Kartica odgovora ima samo jednu kontrolu za ponovno slušanje, a zasebni „Prekini" je maknut — prekid je dodir na orb (ikona se pretvori u Stop), kako i piše u uputi ispod statusa.
+
 ## 0.60-beta1
 - **Glasovni odgovori se čuju i preko Android Auta.** Zvuk se šalje kao navigacijsko navođenje uz stvarni audio fokus, pa ga auto projicira na zvučnike umjesto da ostane na telefonu. U diagnostici piše je li auto-mode prepoznat.
 
