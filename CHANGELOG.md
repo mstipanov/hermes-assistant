@@ -1,5 +1,9 @@
 # Hermes Assistant
 
+## 0.60
+- **Glasovni odgovori se čuju i preko Android Auta.** Zvuk se šalje kao navigacijsko navođenje uz stvarni audio fokus, pa ga auto projicira na zvučnike umjesto da ostane na telefonu. U diagnostici piše je li auto-mode prepoznat.
+- **Manje gumba.** Kartica odgovora ima samo jednu kontrolu za ponovno slušanje, a zasebni „Prekini" je maknut — prekid je dodir na orb (ikona se pretvori u Stop), kako i piše u uputi ispod statusa.
+
 ## 0.59
 - **Back ide jednu razinu po pritisku.** Nit -> popis niti tog zadatka -> ladica iz koje si ušao -> razgovor; prije se razina preskakala ili je back padao ravno u razgovor. Back na korijenu Postavki vraća u razgovor, umjesto da zatvori aplikaciju.
 - **Status zadatka se čita iz oznake koju piše hermes-job** (`[hermes-job status: …]`), i to iz najnovije poruke koja je nosi. Završena nit više ne može ostati crvena zbog stare `DECISION:` linije, pravo parkiranje i dalje stoji crveno, a živa sesija bez novih poruka ostaje „radi".
